@@ -229,10 +229,13 @@ end
 -- fires a GUI button's click the way an executor can
 function KV.clickGuiButton(btn)
     if not btn or not btn.Parent then return false end
-    local signal = btn.MouseButton1Click
     local fs = firesignal
     if type(fs) == "function" then
-        if pcall(fs, signal) then return true end
+        local fired = false
+        if pcall(fs, btn.Activated) then fired = true end
+        if pcall(fs, btn.MouseButton1Click) then fired = true end
+        if pcall(fs, btn.MouseButton1Down) then fired = true end
+        if fired then return true end
     end
     local pos = btn.AbsolutePosition + btn.AbsoluteSize / 2
     local abs = mousemoveabs
@@ -274,6 +277,7 @@ end
 
 
 -- ===== 02_spec.lua =====
+do
 -- feature spec --------------------------------------------------------------
 -- One row per control on the plate. The UI, config and engine all read from here.
 
@@ -1067,8 +1071,10 @@ for _, cat in ipairs(CATS) do
 end
 KV.AllItems = allItems
 
+end
 
 -- ===== 03_ui.lua =====
+do
 -- the window ----------------------------------------------------------------
 
 local Theme = {
@@ -2371,8 +2377,10 @@ function KV.installInput()
     end)
 end
 
+end
 
 -- ===== 04_core.lua =====
+do
 -- state, config, discovery and shared game helpers ---------------------------
 
 function KV.isOn(id)
@@ -2953,6 +2961,11 @@ function KV.refreshStats()
             out[#out + 1] = { name = string.lower(name), value = v, source = "attr" }
         end
     end)
+    pcall(function()
+        for _, c in ipairs(LocalPlayer:GetChildren()) do
+            if c:IsA("ValueBase") then scanValueObject(c, "player", out) end
+        end
+    end)
     local ls = LocalPlayer:FindFirstChild("leaderstats")
     if ls then
         for _, c in ipairs(ls:GetChildren()) do
@@ -3346,11 +3359,11 @@ end
 local function classifyNode(w, matched, npcs, d)
     if d:IsA("ProximityPrompt") then
         local pos = d.Parent and KV.objPos(d.Parent)
-        if pos and #w.prompts < 300 then w.prompts[#w.prompts + 1] = { obj = d, pos = pos } end
+        if pos and #w.prompts < 1500 then w.prompts[#w.prompts + 1] = { obj = d, pos = pos } end
         return
     elseif d:IsA("ClickDetector") then
         local pos = d.Parent and KV.objPos(d.Parent)
-        if pos and #w.clicks < 200 then w.clicks[#w.clicks + 1] = { obj = d, pos = pos } end
+        if pos and #w.clicks < 800 then w.clicks[#w.clicks + 1] = { obj = d, pos = pos } end
         return
     elseif d:IsA("Model") then
         local hum = d:FindFirstChildOfClass("Humanoid")
@@ -3389,6 +3402,14 @@ local function classifyNode(w, matched, npcs, d)
         end
         return
     elseif d:IsA("BasePart") and not d:IsA("Terrain") then
+        local rtype = d:GetAttribute("ResourceType")
+        local treeStage = d:GetAttribute("TreeStage")
+        local rcat = nil
+        if type(rtype) == "string" then
+            rcat = RESOURCE_CAT[rtype]
+        elseif treeStage ~= nil then
+            rcat = "tree"
+        end
         local lower = lowerName(d)
         local hits = nil
         for cat, pats in pairs(KV.Patterns) do
@@ -3397,7 +3418,7 @@ local function classifyNode(w, matched, npcs, d)
                 hits[#hits + 1] = cat
             end
         end
-        if hits then
+        if rcat or hits then
             local anc = d.Parent
             local inside = false
             for _ = 1, 8 do
@@ -3406,7 +3427,12 @@ local function classifyNode(w, matched, npcs, d)
                 anc = anc.Parent
             end
             if not inside then
-                for i = 1, #hits do addWorld(w, hits[i], d, d.Position) end
+                if rcat then addWorld(w, rcat, d, d.Position) end
+                if hits then
+                    for i = 1, #hits do
+                        if hits[i] ~= rcat then addWorld(w, hits[i], d, d.Position) end
+                    end
+                end
             end
         end
     end
@@ -3430,7 +3456,11 @@ function KV.scanWorld()
                 for i = #kids, 1, -1 do stack[#stack + 1] = kids[i] end
                 if node ~= Workspace then
                     visited = visited + 1
-                    classifyNode(world, matched, npcs, node)
+                    pcall(classifyNode, world, matched, npcs, node)
+                    if (KV.WorldScanned or 0) == 0 and visited % 1800 == 0 then
+                        KV.World = world
+                        KV.NPCSet = npcs
+                    end
                     if visited % WORLD_SLICE == 0 then task.wait() end
                 end
             end
@@ -3748,6 +3778,11 @@ function KV.probe()
     for k, v in pairs(LocalPlayer:GetAttributes()) do attrs[#attrs + 1] = tostring(k) .. "=" .. valStr(v) end
     table.sort(attrs)
     add("attributes: " .. (#attrs > 0 and table.concat(attrs, ", ") or "(none)"))
+    pcall(function()
+        for _, c in ipairs(LocalPlayer:GetChildren()) do
+            if c:IsA("ValueBase") then scanValueObject(c, "player", out) end
+        end
+    end)
     local ls = LocalPlayer:FindFirstChild("leaderstats")
     local lsParts = {}
     if ls then
@@ -3932,8 +3967,10 @@ function KV.unload()
     KV.log("unloaded")
 end
 
+end
 
 -- ===== 04_perf.lua =====
+do
 -- performance and movement engines -------------------------------------------
 
 local UIS = UserInputService
@@ -4313,8 +4350,10 @@ KV.ChangeHooks[#KV.ChangeHooks + 1] = function(id)
     end
 end
 
+end
 
 -- ===== 05_combat.lua =====
+do
 -- combat engine -------------------------------------------------------------
 
 KV.SlotCast = { [1] = 0, [2] = 0, [3] = 0, [4] = 0 }
@@ -4644,8 +4683,10 @@ function KV.cooldownText()
     return table.concat(parts, "   ")
 end
 
+end
 
 -- ===== 06_farm.lua =====
+do
 -- farm engine ---------------------------------------------------------------
 
 KV.FarmStatus = "Idle"
@@ -5445,8 +5486,10 @@ function KV.farmCardText()
     return job .. " — " .. status .. "\n" .. rateText
 end
 
+end
 
 -- ===== 07_build_info.lua =====
+do
 -- build + info engine --------------------------------------------------------
 
 KV.BuildStatus = { resetAt = 0, rerollAt = 0, skillAt = 0, resets = 0, rerolls = 0 }
@@ -6157,8 +6200,10 @@ function KV.infoTick()
     KV.noticeTick()
 end
 
+end
 
 -- ===== 08_server_esp.lua =====
+do
 -- server, webhook and ESP overlay -------------------------------------------
 
 local TeleportService8 = game:GetService("TeleportService")
@@ -6771,8 +6816,10 @@ function KV.serverTick()
     KV.staffTick()
 end
 
+end
 
 -- ===== 09_boot.lua =====
+do
 -- boot ------------------------------------------------------------------------
 
 pcall(KV.loadConfig)
@@ -6909,28 +6956,39 @@ local nextAt = {
 }
 local espAccum = 0
 
+local seenErrors = {}
+local function safeCall(tag, fn, ...)
+    if not fn then return end
+    local ok, err = pcall(fn, ...)
+    if not ok and not seenErrors[tag] then
+        seenErrors[tag] = true
+        KV.log("error in " .. tag .. ": " .. tostring(err))
+        if KV.Notify then KV.Notify("Script error (" .. tag .. ")", tostring(err), 6) end
+    end
+end
+
 RunService.Heartbeat:Connect(function(dt)
     if not KV.Running then return end
     local t = os.clock()
 
-    if KV.hasTravel and KV.hasTravel() then pcall(KV.travelTick, dt) end
-    if KV.moveWanted and KV.moveWanted() then pcall(KV.moveTick, dt) end
+    if KV.hasTravel and KV.hasTravel() then safeCall("travelTick", KV.travelTick, dt) end
+    if KV.moveWanted and KV.moveWanted() then safeCall("moveTick", KV.moveTick, dt) end
     if t >= nextAt.combat then
         nextAt.combat = t + 0.06
-        if KV.combatWanted and KV.combatWanted() then pcall(KV.combatTick) end
+        if KV.combatWanted and KV.combatWanted() then safeCall("combatTick", KV.combatTick) end
     end
     if t >= nextAt.farm then
         nextAt.farm = t + 0.22
-        if KV.farmWanted and KV.farmWanted() then pcall(KV.farmTick) end
+        if KV.farmWanted and KV.farmWanted() then safeCall("farmTick", KV.farmTick) end
     end
     if t >= nextAt.build then
         nextAt.build = t + 0.45
-        if KV.buildWanted and KV.buildWanted() then pcall(KV.buildTick) end
+        if KV.buildWanted and KV.buildWanted() then safeCall("buildTick", KV.buildTick) end
     end
     if t >= nextAt.info then
         nextAt.info = t + 0.7
-        pcall(KV.infoTick)
-        pcall(KV.serverTick)
+        safeCall("infoTick", KV.infoTick)
+        safeCall("serverTick", KV.serverTick)
     end
     if t >= nextAt.stats then
         nextAt.stats = t + (KV.State["perf.lite"] == true and 2.0 or 1.2)
@@ -6998,3 +7056,4 @@ end)
 KV.Notify("k1ngcheef's vault", "Loaded build " .. BUILD .. " on " .. KV.getExecutorName() .. ". RightControl shows or hides the menu. Diagnostics > Dump game report shows the live names.", 5)
 KV.log("loaded build " .. BUILD .. " for " .. LocalPlayer.Name)
 
+end
