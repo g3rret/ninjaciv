@@ -2044,6 +2044,7 @@ function KV.buildUI()
     minBtn.MouseButton1Click:Connect(function()
         KV.closePopup()
         Win.Visible = false
+        KV.WindowVisible = false
         if MinimizePill then MinimizePill.Visible = true end
     end)
 
@@ -2234,6 +2235,7 @@ function KV.buildUI()
     MinimizePill.MouseButton1Click:Connect(function()
         MinimizePill.Visible = false
         Win.Visible = true
+        KV.WindowVisible = true
     end)
     KV.MinimizePill = MinimizePill
 
@@ -2352,6 +2354,14 @@ function KV.installInput()
         if espKey ~= "" and key == espKey then
             KV.setValue("esp.enabled", not KV.isOn("esp.enabled"))
             return
+        end
+        if KV.isOn("aim.enabled") and KV.aimAtTarget then
+            for _, sk in ipairs(KV.slotKeys()) do
+                if sk == key or KV.KEY_ALIAS[sk] == key then
+                    pcall(KV.aimAtTarget)
+                    break
+                end
+            end
         end
         for id, bind in pairs(KV.Binds) do
             if bind == key and KV.Controls[id] then
@@ -2541,9 +2551,21 @@ function KV.onValueChanged(id, value, old)
     end
 
     if id == "combat.fightHelper" then
+        local on = value == true
         for _, sub in ipairs({ "guard.autoBlock", "dodge.autoDodge", "punch.autoPunch", "jutsu.auto", "chakra.auto" }) do
-            KV.State[sub] = value == true
+            KV.State[sub] = on
         end
+        if not on then
+            KV.holdKey(KV.str("keys.guard"), false)
+            KV.holdKey(KV.str("keys.charge"), false)
+            if KV.CombatState then KV.CombatState.guarding = false; KV.CombatState.charging = false end
+        end
+    elseif id == "guard.autoBlock" and value ~= true then
+        KV.holdKey(KV.str("keys.guard"), false)
+        if KV.CombatState then KV.CombatState.guarding = false end
+    elseif id == "chakra.auto" and value ~= true then
+        KV.holdKey(KV.str("keys.charge"), false)
+        if KV.CombatState then KV.CombatState.charging = false end
     end
 
     if id == "farm.stop" then return end
@@ -3882,7 +3904,12 @@ end
 function KV.unload()
     if not KV.Running then return end
     KV.Running = false
+    KV.State["diag.sniffer"] = false
+    pcall(KV.installSniffer)
     pcall(KV.releaseAllKeys)
+    pcall(KV.restoreMovement)
+    pcall(KV.restoreNoclip)
+    if KV.restorePerf then pcall(KV.restorePerf) end
     pcall(KV.saveConfig)
     if KV.MainGui then pcall(function() KV.MainGui:Destroy() end) end
     if KV.OverlayGui then pcall(function() KV.OverlayGui:Destroy() end) end
@@ -3918,7 +3945,7 @@ local function getSettingsObj()
     local fn = settings
     if type(fn) ~= "function" then return nil end
     local ok, s = pcall(fn)
-    if ok and type(s) == "table" then return s end
+    if ok and s ~= nil then return s end
     return nil
 end
 
@@ -3989,6 +4016,21 @@ function KV.applyPerf()
     KV.applyQuality()
     KV.applyShadows()
     KV.applyEffects()
+end
+
+function KV.restorePerf()
+    local s = getSettingsObj()
+    if s and KV.Perf.origQuality ~= nil then
+        pcall(function() s.Rendering.QualityLevel = KV.Perf.origQuality end)
+    end
+    local lighting = getLighting()
+    if lighting and KV.Perf.origShadows ~= nil then
+        pcall(function() lighting.GlobalShadows = KV.Perf.origShadows end)
+    end
+    for obj, was in pairs(KV.Perf.effects or {}) do
+        if obj and obj.Parent then pcall(function() obj.Enabled = was end) end
+    end
+    KV.Perf.effects = {}
 end
 
 KV.displayText["perf.fps"] = function()
@@ -4110,7 +4152,16 @@ local function flyStep(dt, root, cam)
         local delta = dir.Unit * speed * dt
         pcall(function() root.CFrame = root.CFrame + delta end)
     end
-    pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+    pcall(function()
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+    end)
+end
+
+function KV.moveWanted()
+    local s = KV.State
+    return s["move.speedOn"] == true or s["move.jumpOn"] == true or s["move.infJump"] == true
+        or s["fly.enabled"] == true or s["noclip.enabled"] == true
 end
 
 function KV.moveTick(dt)
@@ -4490,17 +4541,51 @@ function KV.combatTick()
 
     -- knocked enemies -----------------------------------------------------
     if KV.isOn("knock.helper") and now >= KV.KnockAt then
+        KV.KnockedTied = KV.KnockedTied or setmetatable({}, { __mode = "k" })
+        local mode = KV.str("knock.what")
         for _, e in ipairs(KV.Entities) do
             if not (enemyIsPlayer(e) and KV.sameTeam(e.player)) and not KV.isDead(e) then
                 local p = KV.entPos(e)
-                if p and KV.flatDist(root.Position, p) <= 6 and KV.isKnocked(e) then
-                    KV.tapKey(KV.str("keys.interact"), 0.08)
+                if p and KV.flatDist(root.Position, p) <= 7 and KV.isKnocked(e) then
+                    KV.face(p)
+                    local wantTie = (mode == "Tie up (needs rope)") or (mode == "Tie up then finish" and not KV.KnockedTied[e.model])
+                    if wantTie then
+                        local rope = KV.findTool({ "rope" })
+                        if rope then
+                            if rope.Parent ~= KV.char() then KV.equipTool(rope) else KV.activateTool() end
+                        end
+                        local did = KV.interactObject(e.model, 8)
+                        if not did then
+                            local k = KV.str("keys.interact")
+                            if k ~= "" then KV.tapKey(k, 0.08) end
+                        end
+                        KV.KnockedTied[e.model] = true
+                    else
+                        local did = KV.interactObject(e.model, 8)
+                        if not did then
+                            local k = KV.str("keys.interact")
+                            if k ~= "" then KV.tapKey(k, 0.08) else KV.mouseClick(1) end
+                        end
+                    end
                     KV.KnockAt = now + 0.7
                     break
                 end
             end
         end
     end
+end
+
+function KV.aimAtTarget()
+    if not KV.isOn("aim.enabled") then return false end
+    local kinds = KV.targetKinds("aim.at")
+    local ent = KV.findTarget(KV.num("jutsu.castWithin") > 0 and KV.num("jutsu.castWithin") or 40, kinds, KV.num("aim.angle"))
+    if not ent then return false end
+    local p = KV.leadPos(ent) or KV.entPos(ent)
+    if p then
+        KV.face(p)
+        return true
+    end
+    return false
 end
 
 KV.castJutsu = castJutsu
@@ -4946,6 +5031,18 @@ local function jobCraftList()
     local amount = KV.num("craftList.amount")
     local have = KV.itemCount({ string.lower(item) })
     if have >= amount then
+        if KV.isOn("craftList.storeAfter") then
+            local store = KV.nearest("building", root, 400, function(obj) return lower(obj):find("store", 1, true) ~= nil end)
+                or KV.nearest("building", root, 400)
+            if store then
+                if store.dist > 7 then
+                    KV.travelTo(store.pos, 6, travelMode())
+                    return "storing crafted " .. item
+                end
+                KV.travelClear()
+                if not KV.interactObject(store.obj, 10) then KV.tapKey(KV.str("keys.interact"), 0.08) end
+            end
+        end
         KV.setValue("craftList.enabled", false)
         KV.travelClear()
         KV.Notify("Craft List", "Done: " .. tostring(math.floor(have)) .. " " .. item)
@@ -5097,15 +5194,25 @@ local function jobBoss()
     end
     local p = KV.entPos(target)
     if not p then return "boss has no position" end
-    local maxHp = tonumber(target.hum.MaxHealth) or 100
-    local hpPct = (tonumber(target.hum.Health) or 0) / math.max(maxHp, 1) * 100
-    if hpPct < KV.num("boss.backOffBelow") and hpPct > 0 then
+    local myHum = KV.hum()
+    local myMax = myHum and (tonumber(myHum.MaxHealth) or 100) or 100
+    local myHpPct = myHum and ((tonumber(myHum.Health) or 0) / math.max(myMax, 1) * 100) or 100
+    local backBelow = KV.num("boss.backOffBelow")
+    local startAbove = KV.num("boss.startAbove")
+    if myHpPct < backBelow and myHpPct > 0 then
+        KV.BossRecovering = true
+    elseif KV.BossRecovering and myHpPct >= startAbove then
+        KV.BossRecovering = false
+    end
+    if KV.BossRecovering then
         local away = Vector3.new(root.X - p.X, 0, root.Z - p.Z)
         if away.Magnitude < 0.1 then away = Vector3.new(1, 0, 0) end
         local goal = root + away.Unit * 36
         KV.travelTo(goal, 4, travelMode())
-        return "backing off the boss (" .. tostring(math.floor(hpPct)) .. "% hp)"
+        return "recovering (" .. tostring(math.floor(myHpPct)) .. "%/" .. tostring(startAbove) .. "% hp)"
     end
+    local bossMax = tonumber(target.hum.MaxHealth) or 100
+    local hpPct = (tonumber(target.hum.Health) or 0) / math.max(bossMax, 1) * 100
     if bestD > 5.5 then
         KV.travelTo(p, 5, travelMode())
         return "walking to the boss " .. tostring(target.name)
@@ -5839,7 +5946,6 @@ function KV.scoutTick()
                     h.FillTransparency = 0.75
                     h.FillColor = Color3.fromRGB(255, 193, 7)
                     h.OutlineColor = Color3.fromRGB(255, 235, 59)
-                    h.OutlineSize = 2
                     h.Adornee = char
                     local ok = pcall(function() h.Parent = char end)
                     if ok then KV.ScoutHighlights[p] = h end
@@ -6130,16 +6236,17 @@ function KV.findServer()
         KV.Notify("Server Finder", "Server list came back unreadable (HTTP " .. tostring(res.StatusCode) .. ").")
         return
     end
-    local best, bestPlaying = nil, math.huge
+    local least = KV.isOn("finder.least")
+    local best, bestPlaying = nil, least and math.huge or -1
     for _, s in ipairs(data.data) do
         local id = s.id
         local playing = tonumber(s.playing) or 0
         local maxp = tonumber(s.maxPlayers) or 0
         if id and id ~= KV.JobId and (maxp == 0 or playing < maxp) then
-            if KV.isOn("finder.least") then
+            if least then
                 if playing < bestPlaying then best, bestPlaying = s, playing end
             else
-                if playing > bestPlaying or best == nil then best, bestPlaying = s, playing end
+                if playing > bestPlaying then best, bestPlaying = s, playing end
             end
         end
     end
@@ -6262,7 +6369,6 @@ local function makeEntry(player)
         h.FillTransparency = 0.8
         h.FillColor = Color3.fromRGB(255, 193, 7)
         h.OutlineColor = Color3.fromRGB(255, 235, 59)
-        h.OutlineSize = 2
         h.Enabled = false
         h.Adornee = player.Character
         h.Parent = player.Character
@@ -6484,7 +6590,11 @@ local function showEntry(e, cam, opts)
             setBg(e, e.healthFill, col)
             e.healthFill.Position = UDim2.new(0, bx, 0, by)
             e.healthFill.Size = UDim2.new(0, bw * hp, 0, bh)
-            if e.healthAnchor ~= 1 then e.healthAnchor = 1; e.healthLbl.AnchorPoint = Vector2.new(0.5, 0.5) end
+            if e.healthAnchor ~= 1 then
+                e.healthAnchor = 1
+                e.healthFill.AnchorPoint = Vector2.new(0, 0)
+                e.healthLbl.AnchorPoint = Vector2.new(0.5, 0.5)
+            end
             e.healthLbl.Position = UDim2.new(0, bx + bw * 0.5, 0, by + bh * 0.5)
         else
             local bw, bh = 5, hpx
@@ -6677,12 +6787,44 @@ do
     KV.FarmCardBody = body
 end
 
+-- scout card overlay ----------------------------------------------------------
+
+local scoutCard = Instance.new("Frame")
+scoutCard.Name = "K1ngScoutCard"
+scoutCard.Size = UDim2.new(0, 250, 0, 74)
+scoutCard.Position = UDim2.new(0, 16, 0, 86)
+scoutCard.BackgroundColor3 = Color3.fromRGB(13, 13, 16)
+scoutCard.BackgroundTransparency = 0.12
+scoutCard.BorderSizePixel = 0
+scoutCard.Visible = false
+scoutCard.ZIndex = 400
+do
+    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 8); c.Parent = scoutCard
+    local s = Instance.new("UIStroke"); s.Color = Color3.fromRGB(124, 26, 24); s.Thickness = 1; s.Parent = scoutCard
+    local accent = Instance.new("Frame")
+    accent.Size = UDim2.new(0, 3, 1, -10); accent.Position = UDim2.new(0, 6, 0.5, 0)
+    accent.AnchorPoint = Vector2.new(0, 0.5); accent.BackgroundColor3 = Color3.fromRGB(255, 193, 7)
+    accent.BorderSizePixel = 0; accent.Parent = scoutCard
+    local title = Instance.new("TextLabel")
+    title.BackgroundTransparency = 1; title.Size = UDim2.new(1, -20, 0, 16); title.Position = UDim2.new(0, 16, 0, 8)
+    title.Font = Enum.Font.GothamBold; title.TextSize = 12; title.TextColor3 = Color3.fromRGB(242, 242, 246)
+    title.TextXAlignment = Enum.TextXAlignment.Left; title.Text = "k1ngcheef's vault - scout"; title.Parent = scoutCard
+    local body = Instance.new("TextLabel")
+    body.BackgroundTransparency = 1; body.Size = UDim2.new(1, -20, 0, 44); body.Position = UDim2.new(0, 16, 0, 25)
+    body.Font = Enum.Font.Gotham; body.TextSize = 11; body.TextColor3 = Color3.fromRGB(205, 205, 215)
+    body.TextXAlignment = Enum.TextXAlignment.Left; body.TextYAlignment = Enum.TextYAlignment.Top
+    body.TextWrapped = true; body.Text = ""; body.Parent = scoutCard
+    scoutCard.Parent = KV.OverlayGui
+    KV.ScoutCardBody = body
+end
+
 -- stats / status bar ----------------------------------------------------------
 
 local fpsFrames, fpsAccum, fpsValue = 0, 0, 0
 KV.Fps = 0
 local lastStatusText = nil
 local lastFarmText = nil
+local lastScoutText = nil
 
 local function readPing()
     local ok, net = pcall(function() return Stats.Network.ServerStatsItem["Data Ping"] end)
@@ -6702,6 +6844,15 @@ local function updateStatus()
     elseif farmCard.Visible then
         farmCard.Visible = false
     end
+    local showScout = KV.isOn("scout.enabled") and KV.isOn("scout.card")
+    if showScout then
+        local txt = KV.displayText["scout.result"] and KV.displayText["scout.result"]() or "Nobody matches right now."
+        if scoutCard.Visible ~= true then scoutCard.Visible = true end
+        scoutCard.Position = showCard and UDim2.new(0, 16, 0, 86) or UDim2.new(0, 16, 0, 16)
+        if lastScoutText ~= txt then lastScoutText = txt; KV.ScoutCardBody.Text = txt end
+    elseif scoutCard.Visible then
+        scoutCard.Visible = false
+    end
     if KV.WindowVisible == false then return end
     if KV.StatusLeft and KV.StatusLeft.Parent then
         local ping = readPing()
@@ -6718,21 +6869,16 @@ end
 local nextAt = {
     combat = 0, farm = 0, build = 0, info = 0, world = 0, stats = 0,
     entities = 0, npc = 0, display = 0, status = 0, save = 0, fit = 0,
-    xp = 0, move = 0,
+    xp = 0,
 }
 local espAccum = 0
-local moveAccum = 0
 
 RunService.Heartbeat:Connect(function(dt)
     if not KV.Running then return end
     local t = os.clock()
 
     if KV.hasTravel and KV.hasTravel() then pcall(KV.travelTick, dt) end
-
-    if t >= nextAt.move then
-        nextAt.move = t + 0.03
-        pcall(KV.moveTick, dt)
-    end
+    if KV.moveWanted and KV.moveWanted() then pcall(KV.moveTick, dt) end
     if t >= nextAt.combat then
         nextAt.combat = t + 0.06
         if KV.combatWanted and KV.combatWanted() then pcall(KV.combatTick) end
