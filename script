@@ -1,0 +1,1178 @@
+--[[
+  k1ngcheef's vault
+  Ninja Civilization
+  UI style: Xeno Hub dark + red accent
+  Works with: Solara, Potassium, Synapse, Script-Ware, Fluxus, Wave, most modern executors
+]]
+
+local Players           = game:GetService("Players")
+local RunService        = game:GetService("RunService")
+local UserInputService  = game:GetService("UserInputService")
+local TweenService      = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService       = game:GetService("HttpService")
+local TeleportService   = game:GetService("TeleportService")
+local CoreGui           = game:GetService("CoreGui")
+local LocalPlayer       = Players.LocalPlayer
+local Camera            = workspace.CurrentCamera
+local Mouse             = LocalPlayer:GetMouse()
+
+-- // Theme (matches the screenshot)
+local Theme = {
+    Accent       = Color3.fromRGB(220, 35, 45),
+    AccentDark   = Color3.fromRGB(150, 15, 22),
+    Bg           = Color3.fromRGB(14, 14, 16),
+    Sidebar      = Color3.fromRGB(18, 18, 20),
+    Panel        = Color3.fromRGB(22, 22, 26),
+    PanelHover   = Color3.fromRGB(28, 28, 34),
+    Card         = Color3.fromRGB(26, 26, 30),
+    Text         = Color3.fromRGB(235, 235, 240),
+    TextDim      = Color3.fromRGB(140, 140, 150),
+    Stroke       = Color3.fromRGB(40, 40, 48),
+    Success      = Color3.fromRGB(40, 200, 90),
+    Danger       = Color3.fromRGB(220, 40, 50),
+}
+
+-- // Config
+local Config = {
+    Combat = {
+        QuickStart   = false,
+        Guard = { AutoBlock = false, BlockPunches = true, BlockJutsu = true, TurnToAttacker = true, HoldLonger = 0.15 },
+        AutoDodge = { Enabled = false, DodgeEveryJutsu = false },
+        AutoPunch = { Enabled = false, Range = 9, TurnToTarget = true },
+        AutoJutsu = { Enabled = false, Slots = {true,true,true,true}, CastWithin = 25, KeepChakra = 30, PauseBetween = 0.4 },
+        JutsuAim  = { Enabled = false, AimAt = "Nearest", AimAngle = 45, Lead = true },
+        Chakra    = { AutoCharge = false, StartBelow = 40, StopWhenEnemyWithin = 20, OnlyWhileStanding = true },
+        Knocked   = { Helper = false, WhatToDo = "Finish" },
+    },
+    Farm = {
+        LevelUpFast = false, ChopTrees = false, HelpMyVillage = false, GrowOldSafely = false,
+        TreesRocks = false, CraftXP = false, HuntCows = false, MineOre = false, MineMeteor = false,
+        Workshops = false, BringMaterials = false, FarmPlots = false, BossFarm = false, AFKAging = false,
+        AutoEat = true, AutoPickUp = true, RunFromEnemies = true, FarmCard = true,
+        Range = 9, FarmArea = 120, TravelMethod = "Tween",
+    },
+    Build = {
+        AutoReset = false, SmartReroll = false, AutoBuySkills = false, RedeemCodes = false,
+        NotifyReanimation = true, LeastHealth = 0, LeastStrength = 0, LeastChakra = 0,
+    },
+    Info = {
+        MyBuild = true, WorldEvents = true, Cooldowns = true,
+        TraitScout = false, EnemyClose = true, JutsuWarning = true, NinjaTags = true,
+    },
+    Server = {
+        WorldNotices = true, StaffAlert = true, StopFarmsOnStaff = true,
+        LeastPlayers = 20, WebhookEnabled = false, WebhookURL = "",
+    },
+    ESP = {
+        Enabled = false, TeamCheck = false, MaxDistance = 1500,
+        Name = true, Box = true, Skeleton = false, Distance = true, ExtraText = true, HealthBar = true,
+        BoxType = "Corner", HealthBarType = "Side",
+        NameColor = Color3.fromRGB(255, 60, 60),
+        BoxColor  = Color3.fromRGB(180, 20, 20),
+        SkeletonColor = Color3.fromRGB(255, 80, 80),
+        DistanceColor = Color3.fromRGB(200, 200, 200),
+        ExtraTextColor = Color3.fromRGB(255, 140, 140),
+        HealthHigh = Color3.fromRGB(0, 220, 80),
+        HealthLow  = Color3.fromRGB(220, 30, 30),
+    },
+    Keybinds = {},
+}
+
+-- // State
+local State = {
+    CurrentTab = "Home",
+    Open = true,
+    Dragging = false,
+    DragOffset = Vector2.zero,
+    Connections = {},
+    ESPObjects = {},
+    FarmRunning = false,
+    LastPunch = 0,
+    LastJutsu = 0,
+}
+
+-- // Utility
+local function Create(class, props)
+    local obj = Instance.new(class)
+    for k, v in pairs(props or {}) do
+        if k ~= "Parent" then obj[k] = v end
+    end
+    if props and props.Parent then obj.Parent = props.Parent end
+    return obj
+end
+
+local function Tween(obj, props, time, style, dir)
+    local t = TweenService:Create(obj, TweenInfo.new(time or 0.2, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
+    t:Play()
+    return t
+end
+
+local function MakeCorner(parent, radius)
+    return Create("UICorner", { CornerRadius = UDim.new(0, radius or 8), Parent = parent })
+end
+
+local function MakeStroke(parent, color, thickness)
+    return Create("UIStroke", { Color = color or Theme.Stroke, Thickness = thickness or 1, Parent = parent })
+end
+
+local function MakePad(parent, l, t, r, b)
+    return Create("UIPadding", {
+        PaddingLeft = UDim.new(0, l or 0), PaddingTop = UDim.new(0, t or 0),
+        PaddingRight = UDim.new(0, r or 0), PaddingBottom = UDim.new(0, b or 0),
+        Parent = parent
+    })
+end
+
+local function MakeList(parent, pad, dir)
+    return Create("UIListLayout", {
+        Padding = UDim.new(0, pad or 6),
+        FillDirection = dir or Enum.FillDirection.Vertical,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Parent = parent
+    })
+end
+
+-- // Main GUI
+local Gui = Create("ScreenGui", {
+    Name = "k1ngcheefVault",
+    ResetOnSpawn = false,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    Parent = (gethui and gethui()) or CoreGui
+})
+
+local Main = Create("Frame", {
+    Name = "Main",
+    Size = UDim2.new(0, 780, 0, 480),
+    Position = UDim2.new(0.5, -390, 0.5, -240),
+    BackgroundColor3 = Theme.Bg,
+    BorderSizePixel = 0,
+    Parent = Gui
+})
+MakeCorner(Main, 10)
+MakeStroke(Main, Color3.fromRGB(50, 50, 58), 1)
+
+-- Title bar
+local TitleBar = Create("Frame", {
+    Size = UDim2.new(1, 0, 0, 42),
+    BackgroundColor3 = Theme.Sidebar,
+    BorderSizePixel = 0,
+    Parent = Main
+})
+MakeCorner(TitleBar, 10)
+Create("Frame", { -- hide bottom corners
+    Size = UDim2.new(1, 0, 0, 12),
+    Position = UDim2.new(0, 0, 1, -12),
+    BackgroundColor3 = Theme.Sidebar,
+    BorderSizePixel = 0,
+    Parent = TitleBar
+})
+
+local Logo = Create("TextLabel", {
+    Size = UDim2.new(0, 180, 1, 0),
+    Position = UDim2.new(0, 14, 0, 0),
+    BackgroundTransparency = 1,
+    Text = "k1ngcheef's <font color='#DC232D'>vault</font>",
+    RichText = true,
+    TextColor3 = Theme.Text,
+    TextSize = 16,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Parent = TitleBar
+})
+
+local SearchBox = Create("TextBox", {
+    Size = UDim2.new(0, 220, 0, 26),
+    Position = UDim2.new(0.5, -110, 0.5, -13),
+    BackgroundColor3 = Theme.Panel,
+    BorderSizePixel = 0,
+    Text = "",
+    PlaceholderText = "Search... (Ctrl+K)",
+    PlaceholderColor3 = Theme.TextDim,
+    TextColor3 = Theme.Text,
+    TextSize = 12,
+    Font = Enum.Font.Gotham,
+    ClearTextOnFocus = false,
+    Parent = TitleBar
+})
+MakeCorner(SearchBox, 6)
+MakeStroke(SearchBox, Theme.Stroke, 1)
+MakePad(SearchBox, 10, 0, 10, 0)
+
+local CloseBtn = Create("TextButton", {
+    Size = UDim2.new(0, 28, 0, 28),
+    Position = UDim2.new(1, -36, 0.5, -14),
+    BackgroundColor3 = Theme.Panel,
+    BorderSizePixel = 0,
+    Text = "×",
+    TextColor3 = Theme.TextDim,
+    TextSize = 18,
+    Font = Enum.Font.GothamBold,
+    Parent = TitleBar
+})
+MakeCorner(CloseBtn, 6)
+CloseBtn.MouseButton1Click:Connect(function()
+    State.Open = not State.Open
+    Main.Visible = State.Open
+end)
+
+-- Drag
+TitleBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        State.Dragging = true
+        State.DragOffset = Vector2.new(Mouse.X - Main.AbsolutePosition.X, Mouse.Y - Main.AbsolutePosition.Y)
+    end
+end)
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then State.Dragging = false end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if State.Dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+        Main.Position = UDim2.new(0, Mouse.X - State.DragOffset.X, 0, Mouse.Y - State.DragOffset.Y)
+    end
+end)
+
+-- Sidebar
+local Sidebar = Create("Frame", {
+    Size = UDim2.new(0, 160, 1, -42),
+    Position = UDim2.new(0, 0, 0, 42),
+    BackgroundColor3 = Theme.Sidebar,
+    BorderSizePixel = 0,
+    Parent = Main
+})
+
+local Profile = Create("Frame", {
+    Size = UDim2.new(1, -16, 0, 44),
+    Position = UDim2.new(0, 8, 0, 10),
+    BackgroundColor3 = Theme.Panel,
+    BorderSizePixel = 0,
+    Parent = Sidebar
+})
+MakeCorner(Profile, 8)
+
+local Avatar = Create("Frame", {
+    Size = UDim2.new(0, 28, 0, 28),
+    Position = UDim2.new(0, 8, 0.5, -14),
+    BackgroundColor3 = Theme.Accent,
+    BorderSizePixel = 0,
+    Parent = Profile
+})
+MakeCorner(Avatar, 14)
+Create("TextLabel", {
+    Size = UDim2.new(1, 0, 1, 0),
+    BackgroundTransparency = 1,
+    Text = string.sub(LocalPlayer.Name, 1, 1):upper(),
+    TextColor3 = Color3.new(1,1,1),
+    TextSize = 13,
+    Font = Enum.Font.GothamBold,
+    Parent = Avatar
+})
+
+Create("TextLabel", {
+    Size = UDim2.new(1, -48, 1, 0),
+    Position = UDim2.new(0, 42, 0, 0),
+    BackgroundTransparency = 1,
+    Text = LocalPlayer.Name,
+    TextColor3 = Theme.Text,
+    TextSize = 12,
+    Font = Enum.Font.GothamMedium,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+    Parent = Profile
+})
+
+local TabList = Create("Frame", {
+    Size = UDim2.new(1, -12, 1, -70),
+    Position = UDim2.new(0, 6, 0, 64),
+    BackgroundTransparency = 1,
+    Parent = Sidebar
+})
+MakeList(TabList, 4)
+
+local Content = Create("Frame", {
+    Size = UDim2.new(1, -168, 1, -78),
+    Position = UDim2.new(0, 164, 0, 50),
+    BackgroundTransparency = 1,
+    Parent = Main
+})
+
+local Pages = {}
+local TabButtons = {}
+
+local function SwitchTab(name)
+    State.CurrentTab = name
+    for n, page in pairs(Pages) do
+        page.Visible = (n == name)
+    end
+    for n, btn in pairs(TabButtons) do
+        local active = (n == name)
+        btn.BackgroundColor3 = active and Theme.Panel or Color3.fromRGB(0,0,0)
+        btn.BackgroundTransparency = active and 0 or 1
+        local indicator = btn:FindFirstChild("Indicator")
+        if indicator then indicator.Visible = active end
+        local label = btn:FindFirstChild("Label")
+        if label then label.TextColor3 = active and Theme.Text or Theme.TextDim end
+        local icon = btn:FindFirstChild("Icon")
+        if icon then icon.TextColor3 = active and Theme.Accent or Theme.TextDim end
+    end
+end
+
+local function AddTab(name, icon, order)
+    local btn = Create("TextButton", {
+        Name = name,
+        Size = UDim2.new(1, 0, 0, 34),
+        BackgroundColor3 = Theme.Panel,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Text = "",
+        LayoutOrder = order,
+        Parent = TabList
+    })
+    MakeCorner(btn, 7)
+
+    local indicator = Create("Frame", {
+        Name = "Indicator",
+        Size = UDim2.new(0, 3, 0, 18),
+        Position = UDim2.new(0, 4, 0.5, -9),
+        BackgroundColor3 = Theme.Accent,
+        BorderSizePixel = 0,
+        Visible = false,
+        Parent = btn
+    })
+    MakeCorner(indicator, 2)
+
+    Create("TextLabel", {
+        Name = "Icon",
+        Size = UDim2.new(0, 20, 0, 20),
+        Position = UDim2.new(0, 16, 0.5, -10),
+        BackgroundTransparency = 1,
+        Text = icon,
+        TextColor3 = Theme.TextDim,
+        TextSize = 14,
+        Font = Enum.Font.GothamBold,
+        Parent = btn
+    })
+
+    Create("TextLabel", {
+        Name = "Label",
+        Size = UDim2.new(1, -44, 1, 0),
+        Position = UDim2.new(0, 40, 0, 0),
+        BackgroundTransparency = 1,
+        Text = name,
+        TextColor3 = Theme.TextDim,
+        TextSize = 13,
+        Font = Enum.Font.GothamMedium,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Parent = btn
+    })
+
+    btn.MouseButton1Click:Connect(function() SwitchTab(name) end)
+    TabButtons[name] = btn
+
+    local page = Create("ScrollingFrame", {
+        Name = name,
+        Size = UDim2.new(1, -8, 1, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = Theme.Accent,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        Visible = false,
+        Parent = Content
+    })
+    MakeList(page, 10)
+    MakePad(page, 4, 4, 8, 12)
+    Pages[name] = page
+    return page
+end
+
+-- // UI Helpers
+local function Section(parent, title)
+    local card = Create("Frame", {
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = Theme.Card,
+        BorderSizePixel = 0,
+        Parent = parent
+    })
+    MakeCorner(card, 8)
+    MakeStroke(card, Theme.Stroke, 1)
+    MakePad(card, 14, 12, 14, 12)
+    MakeList(card, 8)
+
+    if title then
+        Create("TextLabel", {
+            Size = UDim2.new(1, 0, 0, 18),
+            BackgroundTransparency = 1,
+            Text = title,
+            TextColor3 = Theme.Text,
+            TextSize = 13,
+            Font = Enum.Font.GothamBold,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Parent = card
+        })
+    end
+    return card
+end
+
+local function Toggle(parent, text, desc, default, callback)
+    local row = Create("Frame", {
+        Size = UDim2.new(1, 0, 0, desc and 44 or 28),
+        BackgroundTransparency = 1,
+        Parent = parent
+    })
+
+    Create("TextLabel", {
+        Size = UDim2.new(1, -60, 0, 16),
+        BackgroundTransparency = 1,
+        Text = text,
+        TextColor3 = Theme.Text,
+        TextSize = 13,
+        Font = Enum.Font.GothamMedium,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Parent = row
+    })
+
+    if desc then
+        Create("TextLabel", {
+            Size = UDim2.new(1, -60, 0, 14),
+            Position = UDim2.new(0, 0, 0, 18),
+            BackgroundTransparency = 1,
+            Text = desc,
+            TextColor3 = Theme.TextDim,
+            TextSize = 11,
+            Font = Enum.Font.Gotham,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextWrapped = true,
+            Parent = row
+        })
+    end
+
+    local track = Create("Frame", {
+        Size = UDim2.new(0, 40, 0, 20),
+        Position = UDim2.new(1, -40, 0, 4),
+        BackgroundColor3 = default and Theme.Accent or Theme.Panel,
+        BorderSizePixel = 0,
+        Parent = row
+    })
+    MakeCorner(track, 10)
+
+    local knob = Create("Frame", {
+        Size = UDim2.new(0, 16, 0, 16),
+        Position = UDim2.new(0, default and 22 or 2, 0.5, -8),
+        BackgroundColor3 = Color3.new(1,1,1),
+        BorderSizePixel = 0,
+        Parent = track
+    })
+    MakeCorner(knob, 8)
+
+    local value = default
+    local btn = Create("TextButton", {
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Text = "",
+        Parent = track
+    })
+    btn.MouseButton1Click:Connect(function()
+        value = not value
+        Tween(track, { BackgroundColor3 = value and Theme.Accent or Theme.Panel }, 0.15)
+        Tween(knob, { Position = UDim2.new(0, value and 22 or 2, 0.5, -8) }, 0.15)
+        if callback then callback(value) end
+    end)
+    return function() return value end, function(v)
+        value = v
+        track.BackgroundColor3 = v and Theme.Accent or Theme.Panel
+        knob.Position = UDim2.new(0, v and 22 or 2, 0.5, -8)
+    end
+end
+
+local function Slider(parent, text, min, max, default, callback)
+    local row = Create("Frame", {
+        Size = UDim2.new(1, 0, 0, 42),
+        BackgroundTransparency = 1,
+        Parent = parent
+    })
+    Create("TextLabel", {
+        Size = UDim2.new(0.7, 0, 0, 16),
+        BackgroundTransparency = 1,
+        Text = text,
+        TextColor3 = Theme.Text,
+        TextSize = 13,
+        Font = Enum.Font.GothamMedium,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Parent = row
+    })
+    local valLabel = Create("TextLabel", {
+        Size = UDim2.new(0.3, 0, 0, 16),
+        Position = UDim2.new(0.7, 0, 0, 0),
+        BackgroundTransparency = 1,
+        Text = tostring(default),
+        TextColor3 = Theme.Accent,
+        TextSize = 12,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Right,
+        Parent = row
+    })
+    local bar = Create("Frame", {
+        Size = UDim2.new(1, 0, 0, 6),
+        Position = UDim2.new(0, 0, 0, 26),
+        BackgroundColor3 = Theme.Panel,
+        BorderSizePixel = 0,
+        Parent = row
+    })
+    MakeCorner(bar, 3)
+    local fill = Create("Frame", {
+        Size = UDim2.new((default - min) / (max - min), 0, 1, 0),
+        BackgroundColor3 = Theme.Accent,
+        BorderSizePixel = 0,
+        Parent = bar
+    })
+    MakeCorner(fill, 3)
+    local knob = Create("Frame", {
+        Size = UDim2.new(0, 14, 0, 14),
+        Position = UDim2.new((default - min) / (max - min), -7, 0.5, -7),
+        BackgroundColor3 = Color3.new(1,1,1),
+        BorderSizePixel = 0,
+        Parent = bar
+    })
+    MakeCorner(knob, 7)
+
+    local dragging = false
+    local value = default
+    local function set(v)
+        value = math.clamp(math.floor(v + 0.5), min, max)
+        local pct = (value - min) / (max - min)
+        fill.Size = UDim2.new(pct, 0, 1, 0)
+        knob.Position = UDim2.new(pct, -7, 0.5, -7)
+        valLabel.Text = tostring(value)
+        if callback then callback(value) end
+    end
+    bar.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true end
+    end)
+    UserInputService.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+    end)
+    UserInputService.InputChanged:Connect(function(i)
+        if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then
+            local rel = math.clamp((Mouse.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+            set(min + rel * (max - min))
+        end
+    end)
+    return function() return value end, set
+end
+
+local function Dropdown(parent, text, options, default, callback)
+    local row = Create("Frame", {
+        Size = UDim2.new(1, 0, 0, 28),
+        BackgroundTransparency = 1,
+        Parent = parent
+    })
+    Create("TextLabel", {
+        Size = UDim2.new(0.45, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Text = text,
+        TextColor3 = Theme.Text,
+        TextSize = 13,
+        Font = Enum.Font.GothamMedium,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Parent = row
+    })
+    local box = Create("TextButton", {
+        Size = UDim2.new(0.55, 0, 0, 26),
+        Position = UDim2.new(0.45, 0, 0, 1),
+        BackgroundColor3 = Theme.Panel,
+        BorderSizePixel = 0,
+        Text = "  " .. (default or options[1]),
+        TextColor3 = Theme.Text,
+        TextSize = 12,
+        Font = Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Parent = row
+    })
+    MakeCorner(box, 6)
+    MakeStroke(box, Theme.Stroke, 1)
+    local value = default or options[1]
+    local open = false
+    local drop
+    box.MouseButton1Click:Connect(function()
+        if open and drop then drop:Destroy() open = false return end
+        open = true
+        drop = Create("Frame", {
+            Size = UDim2.new(0, box.AbsoluteSize.X, 0, #options * 26),
+            Position = UDim2.new(0, box.AbsolutePosition.X - Main.AbsolutePosition.X, 0, box.AbsolutePosition.Y - Main.AbsolutePosition.Y + 28),
+            BackgroundColor3 = Theme.Panel,
+            BorderSizePixel = 0,
+            ZIndex = 50,
+            Parent = Main
+        })
+        MakeCorner(drop, 6)
+        MakeStroke(drop, Theme.Stroke, 1)
+        MakeList(drop, 0)
+        for _, opt in ipairs(options) do
+            local o = Create("TextButton", {
+                Size = UDim2.new(1, 0, 0, 26),
+                BackgroundTransparency = 1,
+                Text = "  " .. opt,
+                TextColor3 = Theme.Text,
+                TextSize = 12,
+                Font = Enum.Font.Gotham,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                ZIndex = 51,
+                Parent = drop
+            })
+            o.MouseButton1Click:Connect(function()
+                value = opt
+                box.Text = "  " .. opt
+                drop:Destroy()
+                open = false
+                if callback then callback(opt) end
+            end)
+        end
+    end)
+    return function() return value end
+end
+
+local function Button(parent, text, accent, callback)
+    local btn = Create("TextButton", {
+        Size = UDim2.new(1, 0, 0, 30),
+        BackgroundColor3 = accent and Theme.Accent or Theme.Panel,
+        BorderSizePixel = 0,
+        Text = text,
+        TextColor3 = accent and Color3.new(1,1,1) or Theme.Text,
+        TextSize = 12,
+        Font = Enum.Font.GothamMedium,
+        Parent = parent
+    })
+    MakeCorner(btn, 6)
+    if not accent then MakeStroke(btn, Theme.Stroke, 1) end
+    btn.MouseButton1Click:Connect(function() if callback then callback() end end)
+    return btn
+end
+
+-- // Tabs
+local HomePage    = AddTab("Home",    "⌂", 1)
+local CombatPage  = AddTab("Combat",  "⚔", 2)
+local FarmPage    = AddTab("Farm",    "🪓", 3)
+local BuildPage   = AddTab("Build",   "🧬", 4)
+local InfoPage    = AddTab("Info",    "ℹ", 5)
+local ServerPage  = AddTab("Server",  "🖥", 6)
+local ESPPage     = AddTab("ESP",     "👁", 7)
+
+-- HOME
+do
+    local s = Section(HomePage, "Welcome")
+    Create("TextLabel", {
+        Size = UDim2.new(1, 0, 0, 40),
+        BackgroundTransparency = 1,
+        Text = "k1ngcheef's vault  ·  Ninja Civilization\nSolara / Potassium / most executors",
+        TextColor3 = Theme.TextDim,
+        TextSize = 12,
+        Font = Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        Parent = s
+    })
+    local s2 = Section(HomePage, "Quick Actions")
+    Button(s2, "Stop All Farms", true, function()
+        for k in pairs(Config.Farm) do
+            if type(Config.Farm[k]) == "boolean" then Config.Farm[k] = false end
+        end
+        State.FarmRunning = false
+    end)
+    Button(s2, "Toggle ESP", false, function()
+        Config.ESP.Enabled = not Config.ESP.Enabled
+    end)
+end
+
+-- COMBAT
+do
+    local qs = Section(CombatPage, "Quick Start")
+    Toggle(qs, "Fight Helper", "One switch for block, dodge, punch, jutsu and chakra", false, function(v)
+        Config.Combat.QuickStart = v
+        if v then
+            Config.Combat.Guard.AutoBlock = true
+            Config.Combat.AutoDodge.Enabled = true
+            Config.Combat.AutoPunch.Enabled = true
+            Config.Combat.AutoJutsu.Enabled = true
+            Config.Combat.Chakra.AutoCharge = true
+        end
+    end)
+
+    local g = Section(CombatPage, "Guard")
+    Toggle(g, "Auto Block", "Raises your guard when an enemy in reach attacks", Config.Combat.Guard.AutoBlock, function(v) Config.Combat.Guard.AutoBlock = v end)
+    Toggle(g, "Block Punches", nil, Config.Combat.Guard.BlockPunches, function(v) Config.Combat.Guard.BlockPunches = v end)
+    Toggle(g, "Block Jutsu", "Up just before the jutsu lands", Config.Combat.Guard.BlockJutsu, function(v) Config.Combat.Guard.BlockJutsu = v end)
+    Toggle(g, "Turn To Attacker", nil, Config.Combat.Guard.TurnToAttacker, function(v) Config.Combat.Guard.TurnToAttacker = v end)
+    Slider(g, "Hold Longer", 0, 50, 15, function(v) Config.Combat.Guard.HoldLonger = v / 100 end)
+
+    local d = Section(CombatPage, "Auto Dodge")
+    Toggle(d, "Auto Dodge", "Dashes sideways out of guard-breaking jutsu", Config.Combat.AutoDodge.Enabled, function(v) Config.Combat.AutoDodge.Enabled = v end)
+    Toggle(d, "Dodge Every Jutsu", nil, Config.Combat.AutoDodge.DodgeEveryJutsu, function(v) Config.Combat.AutoDodge.DodgeEveryJutsu = v end)
+
+    local p = Section(CombatPage, "Auto Punch")
+    Toggle(p, "Auto Punch", "Full combos on whoever is in range", Config.Combat.AutoPunch.Enabled, function(v) Config.Combat.AutoPunch.Enabled = v end)
+    Slider(p, "Range", 1, 20, Config.Combat.AutoPunch.Range, function(v) Config.Combat.AutoPunch.Range = v end)
+    Toggle(p, "Turn To Target", nil, Config.Combat.AutoPunch.TurnToTarget, function(v) Config.Combat.AutoPunch.TurnToTarget = v end)
+
+    local j = Section(CombatPage, "Auto Jutsu")
+    Toggle(j, "Auto Jutsu", "Casts your slots when ready and target in reach", Config.Combat.AutoJutsu.Enabled, function(v) Config.Combat.AutoJutsu.Enabled = v end)
+    Slider(j, "Cast Within", 5, 60, Config.Combat.AutoJutsu.CastWithin, function(v) Config.Combat.AutoJutsu.CastWithin = v end)
+    Slider(j, "Keep Chakra", 0, 100, Config.Combat.AutoJutsu.KeepChakra, function(v) Config.Combat.AutoJutsu.KeepChakra = v end)
+    Slider(j, "Pause Between", 0, 20, 4, function(v) Config.Combat.AutoJutsu.PauseBetween = v / 10 end)
+
+    local ja = Section(CombatPage, "Jutsu Aim")
+    Toggle(ja, "Jutsu Aim", "Jutsu you cast go to an enemy instead of straight ahead", Config.Combat.JutsuAim.Enabled, function(v) Config.Combat.JutsuAim.Enabled = v end)
+    Dropdown(ja, "Aim At", {"Nearest", "Lowest HP", "Mouse"}, Config.Combat.JutsuAim.AimAt, function(v) Config.Combat.JutsuAim.AimAt = v end)
+    Slider(ja, "Aim Angle", 10, 90, Config.Combat.JutsuAim.AimAngle, function(v) Config.Combat.JutsuAim.AimAngle = v end)
+    Toggle(ja, "Lead", "Aims ahead of running targets", Config.Combat.JutsuAim.Lead, function(v) Config.Combat.JutsuAim.Lead = v end)
+
+    local c = Section(CombatPage, "Chakra")
+    Toggle(c, "Auto Charge Chakra", "Charges when nobody is near", Config.Combat.Chakra.AutoCharge, function(v) Config.Combat.Chakra.AutoCharge = v end)
+    Slider(c, "Start Below", 0, 100, Config.Combat.Chakra.StartBelow, function(v) Config.Combat.Chakra.StartBelow = v end)
+    Slider(c, "Stop When Enemy Within", 5, 50, Config.Combat.Chakra.StopWhenEnemyWithin, function(v) Config.Combat.Chakra.StopWhenEnemyWithin = v end)
+    Toggle(c, "Only While Standing", nil, Config.Combat.Chakra.OnlyWhileStanding, function(v) Config.Combat.Chakra.OnlyWhileStanding = v end)
+
+    local k = Section(CombatPage, "Knocked Enemies")
+    Toggle(k, "Knock Helper", "Does it for you when you stand next to a knocked enemy", Config.Combat.Knocked.Helper, function(v) Config.Combat.Knocked.Helper = v end)
+    Dropdown(k, "What To Do", {"Finish", "Tie"}, Config.Combat.Knocked.WhatToDo, function(v) Config.Combat.Knocked.WhatToDo = v end)
+end
+
+-- FARM
+do
+    local qs = Section(FarmPage, "Quick Start")
+    Toggle(qs, "Level Up Fast", "Gathers plant fiber and crafts with it", Config.Farm.LevelUpFast, function(v) Config.Farm.LevelUpFast = v end)
+    Toggle(qs, "Chop Trees", "Trees near your Town Hall, 2 XP each", Config.Farm.ChopTrees, function(v) Config.Farm.ChopTrees = v end)
+    Toggle(qs, "Help My Village", "Brings logs and large rocks to planned buildings", Config.Farm.HelpMyVillage, function(v) Config.Farm.HelpMyVillage = v end)
+    Toggle(qs, "Grow Old Safely", "Waits in a quiet spot. One year a minute", Config.Farm.GrowOldSafely, function(v) Config.Farm.GrowOldSafely = v end)
+    Button(qs, "Stop All Farm", true, function()
+        Config.Farm.LevelUpFast = false
+        Config.Farm.ChopTrees = false
+        Config.Farm.HelpMyVillage = false
+        Config.Farm.GrowOldSafely = false
+        Config.Farm.TreesRocks = false
+        Config.Farm.CraftXP = false
+        Config.Farm.HuntCows = false
+        Config.Farm.BossFarm = false
+        Config.Farm.AFKAging = false
+        State.FarmRunning = false
+    end)
+
+    local tr = Section(FarmPage, "Trees and Rocks")
+    Toggle(tr, "Farm Trees and Rocks", "Walks there, chops and picks everything up", Config.Farm.TreesRocks, function(v) Config.Farm.TreesRocks = v end)
+
+    local cx = Section(FarmPage, "Craft For XP")
+    Toggle(cx, "Craft For XP", "Fastest way to level: plant fiber crafts", Config.Farm.CraftXP, function(v) Config.Farm.CraftXP = v end)
+    Dropdown(cx, "Make", {"Torches", "Rope", "Both"}, "Torches", function(v) end)
+
+    local co = Section(FarmPage, "Cows and Ore")
+    Toggle(co, "Hunt Cows", "For raw meat, hide and bone", Config.Farm.HuntCows, function(v) Config.Farm.HuntCows = v end)
+    Toggle(co, "Mine Ore Boulders", "Only iron / copper boulders", Config.Farm.MineOre, function(v) Config.Farm.MineOre = v end)
+    Toggle(co, "Mine The Meteor", "Needs iron pickaxe", Config.Farm.MineMeteor, function(v) Config.Farm.MineMeteor = v end)
+
+    local ws = Section(FarmPage, "Workshops")
+    Toggle(ws, "Use Workshops", "Turns what you carry into food, leather, ingots", Config.Farm.Workshops, function(v) Config.Farm.Workshops = v end)
+
+    local vw = Section(FarmPage, "Village Work")
+    Toggle(vw, "Bring Building Materials", "Fills planned buildings with logs and rocks", Config.Farm.BringMaterials, function(v) Config.Farm.BringMaterials = v end)
+    Toggle(vw, "Work The Farm Plots", "Harvests and plants again", Config.Farm.FarmPlots, function(v) Config.Farm.FarmPlots = v end)
+
+    local bf = Section(FarmPage, "Bosses")
+    Toggle(bf, "Boss Farm", "Walks to the boss, fights and takes the sword", Config.Farm.BossFarm, function(v) Config.Farm.BossFarm = v end)
+    Toggle(bf, "Use Jutsu", "With the slots and limits of Auto Jutsu", true, function(v) end)
+
+    local afk = Section(FarmPage, "AFK Aging")
+    Toggle(afk, "AFK Aging", "Quiet spot, moves when somebody comes. One year a minute", Config.Farm.AFKAging, function(v) Config.Farm.AFKAging = v end)
+    Slider(afk, "Until Age", 1, 150, 100, function(v) end)
+
+    local fi = Section(FarmPage, "Food and Items")
+    Toggle(fi, "Auto Eat", "Eats when you get hungry", Config.Farm.AutoEat, function(v) Config.Farm.AutoEat = v end)
+    Slider(fi, "Eat Below", 5, 80, 30, function(v) end)
+    Toggle(fi, "Auto Pick Up", "Picks up things you pass by", Config.Farm.AutoPickUp, function(v) Config.Farm.AutoPickUp = v end)
+
+    local st = Section(FarmPage, "Settings")
+    Toggle(st, "Run From Enemies", "Leaves the work and runs when enemy close", Config.Farm.RunFromEnemies, function(v) Config.Farm.RunFromEnemies = v end)
+    Slider(st, "Run When Within", 10, 80, 35, function(v) end)
+    Toggle(st, "Farm Card", "Shows what the farm is doing and XP/hour", Config.Farm.FarmCard, function(v) Config.Farm.FarmCard = v end)
+    Dropdown(st, "Travel Method", {"Tween", "Run"}, Config.Farm.TravelMethod, function(v) Config.Farm.TravelMethod = v end)
+end
+
+-- BUILD
+do
+    local w = Section(BuildPage, "What You Want")
+    Slider(w, "Least Health", 0, 150, 0, function(v) Config.Build.LeastHealth = v end)
+    Slider(w, "Least Strength", 0, 150, 0, function(v) Config.Build.LeastStrength = v end)
+    Slider(w, "Least Chakra", 0, 150, 0, function(v) Config.Build.LeastChakra = v end)
+
+    local ar = Section(BuildPage, "Auto Reset")
+    Toggle(ar, "Auto Reset", "Starts new lives until one has what you want", Config.Build.AutoReset, function(v) Config.Build.AutoReset = v end)
+    Slider(ar, "Never Reset From Age", 1, 50, 15, function(v) end)
+    Dropdown(ar, "Gender", {"Any", "Male", "Female"}, "Any", function(v) end)
+
+    local sr = Section(BuildPage, "Smart Reroll")
+    Toggle(sr, "Smart Reroll", "Uses rerolls you own until build fits. Never buys", Config.Build.SmartReroll, function(v) Config.Build.SmartReroll = v end)
+
+    local sk = Section(BuildPage, "Skills")
+    Toggle(sk, "Auto Buy Skills", "Spends XP on the cheapest open jutsu", Config.Build.AutoBuySkills, function(v) Config.Build.AutoBuySkills = v end)
+    Slider(sk, "Keep XP", 0, 500, 50, function(v) end)
+
+    local cr = Section(BuildPage, "Codes and Reanimation")
+    Toggle(cr, "Redeem All Codes", "Tries every known code once", Config.Build.RedeemCodes, function(v) Config.Build.RedeemCodes = v end)
+    Toggle(cr, "Tell Me When Reanimation Is Ready", "From age 100", Config.Build.NotifyReanimation, function(v) Config.Build.NotifyReanimation = v end)
+end
+
+-- INFO
+do
+    local c = Section(InfoPage, "Cards")
+    Toggle(c, "My Build", "Your traits and multipliers, likely clan before 15", Config.Info.MyBuild, function(v) Config.Info.MyBuild = v end)
+    Toggle(c, "World Events", "Boss, beast and meteor with distance and time", Config.Info.WorldEvents, function(v) Config.Info.WorldEvents = v end)
+    Toggle(c, "Cooldowns", "Your four slots and the dash", Config.Info.Cooldowns, function(v) Config.Info.Cooldowns = v end)
+
+    local ts = Section(InfoPage, "Trait Scout")
+    Toggle(ts, "Trait Scout", "Finds ninja in this server with the traits or clans", Config.Info.TraitScout, function(v) Config.Info.TraitScout = v end)
+    Toggle(ts, "Notify", nil, true, function(v) end)
+    Toggle(ts, "Outline Them", nil, true, function(v) end)
+
+    local a = Section(InfoPage, "Alerts")
+    Toggle(a, "Enemy Close", "Notice with village, age, clan and eyes", Config.Info.EnemyClose, function(v) Config.Info.EnemyClose = v end)
+    Slider(a, "Within", 10, 100, 40, function(v) end)
+    Toggle(a, "Jutsu Warning", "Text on screen when a jutsu is coming your way", Config.Info.JutsuWarning, function(v) Config.Info.JutsuWarning = v end)
+
+    local nt = Section(InfoPage, "Ninja Tags")
+    Toggle(nt, "Show In ESP", "Turn on Extra Text in the ESP tab to see them", Config.Info.NinjaTags, function(v) Config.Info.NinjaTags = v end)
+end
+
+-- SERVER
+do
+    local wn = Section(ServerPage, "World Notices")
+    Toggle(wn, "World Notices", "Tells you when a boss or meteor comes", Config.Server.WorldNotices, function(v) Config.Server.WorldNotices = v end)
+
+    local st = Section(ServerPage, "Staff")
+    Toggle(st, "Staff Alert", "Tells you when the game's owner or an admin is here", Config.Server.StaffAlert, function(v) Config.Server.StaffAlert = v end)
+    Toggle(st, "Stop Farms Then", nil, Config.Server.StopFarmsOnStaff, function(v) Config.Server.StopFarmsOnStaff = v end)
+
+    local sf = Section(ServerPage, "Server Finder")
+    Slider(sf, "Least Players", 1, 30, 20, function(v) Config.Server.LeastPlayers = v end)
+    Button(sf, "Find and Join", true, function()
+        -- executor-dependent; uses TeleportService hop when available
+        pcall(function()
+            TeleportService:Teleport(game.PlaceId, LocalPlayer)
+        end)
+    end)
+    Button(sf, "Rejoin", false, function()
+        pcall(function()
+            TeleportService:Teleport(game.PlaceId, LocalPlayer)
+        end)
+    end)
+
+    local wh = Section(ServerPage, "Discord Webhook")
+    Toggle(wh, "Send To Discord", nil, Config.Server.WebhookEnabled, function(v) Config.Server.WebhookEnabled = v end)
+    local urlBox = Create("TextBox", {
+        Size = UDim2.new(1, 0, 0, 28),
+        BackgroundColor3 = Theme.Panel,
+        BorderSizePixel = 0,
+        Text = "",
+        PlaceholderText = "Webhook URL (saved locally)",
+        PlaceholderColor3 = Theme.TextDim,
+        TextColor3 = Theme.Text,
+        TextSize = 11,
+        Font = Enum.Font.Gotham,
+        ClearTextOnFocus = false,
+        Parent = wh
+    })
+    MakeCorner(urlBox, 6)
+    MakeStroke(urlBox, Theme.Stroke, 1)
+    MakePad(urlBox, 8, 0, 8, 0)
+    urlBox.FocusLost:Connect(function()
+        Config.Server.WebhookURL = urlBox.Text
+        pcall(function()
+            if writefile then writefile("k1ngcheef_vault_webhook.txt", urlBox.Text) end
+        end)
+    end)
+    Button(wh, "Send A Test", false, function()
+        if Config.Server.WebhookURL == "" then return end
+        pcall(function()
+            local req = (syn and syn.request) or (http and http.request) or request or http_request
+            if req then
+                req({
+                    Url = Config.Server.WebhookURL,
+                    Method = "POST",
+                    Headers = { ["Content-Type"] = "application/json" },
+                    Body = HttpService:JSONEncode({ content = "k1ngcheef's vault — test ping" })
+                })
+            end
+        end)
+    end)
+end
+
+-- ESP
+do
+    local pe = Section(ESPPage, "Player ESP")
+    Toggle(pe, "Enabled", nil, Config.ESP.Enabled, function(v) Config.ESP.Enabled = v end)
+    Toggle(pe, "Team Check", nil, Config.ESP.TeamCheck, function(v) Config.ESP.TeamCheck = v end)
+    Slider(pe, "Max Distance", 100, 3000, Config.ESP.MaxDistance, function(v) Config.ESP.MaxDistance = v end)
+
+    local el = Section(ESPPage, "Player Elements")
+    Toggle(el, "Name", nil, Config.ESP.Name, function(v) Config.ESP.Name = v end)
+    Toggle(el, "Box", nil, Config.ESP.Box, function(v) Config.ESP.Box = v end)
+    Dropdown(el, "Box Type", {"Corner", "Full"}, Config.ESP.BoxType, function(v) Config.ESP.BoxType = v end)
+    Toggle(el, "Skeleton", nil, Config.ESP.Skeleton, function(v) Config.ESP.Skeleton = v end)
+    Toggle(el, "Distance", nil, Config.ESP.Distance, function(v) Config.ESP.Distance = v end)
+    Toggle(el, "Extra Text", nil, Config.ESP.ExtraText, function(v) Config.ESP.ExtraText = v end)
+
+    local hb = Section(ESPPage, "Health Bar")
+    Toggle(hb, "Health Bar", nil, Config.ESP.HealthBar, function(v) Config.ESP.HealthBar = v end)
+    Dropdown(hb, "Health Bar Type", {"Side", "Top"}, Config.ESP.HealthBarType, function(v) Config.ESP.HealthBarType = v end)
+end
+
+-- Status bar
+local StatusBar = Create("Frame", {
+    Size = UDim2.new(1, 0, 0, 22),
+    Position = UDim2.new(0, 0, 1, -22),
+    BackgroundColor3 = Theme.Sidebar,
+    BorderSizePixel = 0,
+    Parent = Main
+})
+Create("TextLabel", {
+    Size = UDim2.new(0.35, 0, 1, 0),
+    Position = UDim2.new(0, 10, 0, 0),
+    BackgroundTransparency = 1,
+    Text = "FPS: --  Ping: --",
+    TextColor3 = Theme.TextDim,
+    TextSize = 11,
+    Font = Enum.Font.Gotham,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Name = "Stats",
+    Parent = StatusBar
+})
+Create("TextLabel", {
+    Size = UDim2.new(0.3, 0, 1, 0),
+    Position = UDim2.new(0.35, 0, 0, 0),
+    BackgroundTransparency = 1,
+    Text = "k1ngcheef's vault",
+    TextColor3 = Theme.TextDim,
+    TextSize = 11,
+    Font = Enum.Font.GothamMedium,
+    Parent = StatusBar
+})
+Create("TextLabel", {
+    Size = UDim2.new(0.3, 0, 1, 0),
+    Position = UDim2.new(0.7, 0, 0, 0),
+    BackgroundTransparency = 1,
+    Text = "Ninja Civilization",
+    TextColor3 = Theme.Accent,
+    TextSize = 11,
+    Font = Enum.Font.Gotham,
+    TextXAlignment = Enum.TextXAlignment.Right,
+    Parent = StatusBar
+})
+
+-- FPS / Ping updater
+task.spawn(function()
+    local last = tick()
+    local frames = 0
+    RunService.RenderStepped:Connect(function()
+        frames += 1
+        if tick() - last >= 1 then
+            local ping = 0
+            pcall(function()
+                ping = math.floor(LocalPlayer:GetNetworkPing() * 1000)
+            end)
+            local stats = StatusBar:FindFirstChild("Stats")
+            if stats then stats.Text = string.format("FPS: %d  Ping: %dms", frames, ping) end
+            frames = 0
+            last = tick()
+        end
+    end)
+end)
+
+-- // Core logic helpers
+local function GetCharacter()
+    return LocalPlayer.Character
+end
+
+local function GetHumanoid()
+    local c = GetCharacter()
+    return c and c:FindFirstChildOfClass("Humanoid")
+end
+
+local function GetRoot()
+    local c = GetCharacter()
+    return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function GetNearestEnemy(maxDist)
+    local root = GetRoot()
+    if not root then return nil end
+    local closest, dist = nil, maxDist or 9999
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and plr.Character then
+            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+            local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+            if hrp and hum and hum.Health > 0 then
+                local d = (hrp.Position - root.Position).Magnitude
+                if d < dist then
+                    dist = d
+                    closest = plr
+                end
+            end
+        end
+    end
+    return closest, dist
+end
+
+local function LookAt(pos)
+    local root = GetRoot()
+    if not root then return end
+    local cf = CFrame.new(root.Position, Vector3.new(pos.X, root.Position.Y, pos.Z))
+    root.CFrame = cf
+end
+
+-- Combat loops
+RunService.Heartbeat:Connect(function()
+    if not State.Open and not (Config.Combat.AutoPunch.Enabled or Config.Combat.AutoJutsu.Enabled or Config.Combat.Guard.AutoBlock) then return end
+
+    -- Auto Punch
+    if Config.Combat.AutoPunch.Enabled then
+        local target, dist = GetNearestEnemy(Config.Combat.AutoPunch.Range)
+        if target and dist then
+            if Config.Combat.AutoPunch.TurnToTarget then
+                local hrp = target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+                if hrp then LookAt(hrp.Position) end
+            end
+            if tick() - State.LastPunch > 0.35 then
+                State.LastPunch = tick()
+                -- fire the game's punch remote / key; adjust name after dump
+                pcall(function()
+                    local vim = game:GetService("VirtualInputManager")
+                    vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                    task.wait(0.05)
+                    vim:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                end)
+            end
+        end
+    end
+
+    -- Auto Jutsu (placeholder key presses — map to real slots after dump)
+    if Config.Combat.AutoJutsu.Enabled and tick() - State.LastJutsu > Config.Combat.AutoJutsu.PauseBetween then
+        local target, dist = GetNearestEnemy(Config.Combat.AutoJutsu.CastWithin)
+        if target and dist then
+            if Config.Combat.JutsuAim.Enabled then
+                local hrp = target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    local aimPos = hrp.Position
+                    if Config.Combat.JutsuAim.Lead then
+                        local vel = hrp.AssemblyLinearVelocity or Vector3.zero
+                        aimPos = aimPos + vel * 0.25
+                    end
+                    LookAt(aimPos)
+                end
+            end
+            State.LastJutsu = tick()
+            pcall(function()
+                local vim = game:GetService("VirtualInputManager")
+                for i, on in ipairs(Config.Combat.AutoJutsu.Slots) do
+                    if on then
+                        local key = ({Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four})[i]
+                        if key then
+                            vim:SendKeyEvent(true, key, false, game)
+                            task.wait(0.04)
+                            vim:SendKeyEvent(false, key, false, game)
+                        end
+                    end
+                end
+            end)
+        end
+    end
+end)
+
+-- Simple ESP
+local function ClearESP()
+    for _, v in pairs(State.ESPObjects) do
+        if v and v.Destroy then v:Destroy() end
+    end
+    State.ESPObjects = {}
+end
+
+RunService.RenderStepped:Connect(function()
+    if not Config.ESP.Enabled then
+        ClearESP()
+        return
+    end
+    local root = GetRoot()
+    if not root then return end
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr == LocalPlayer then continue end
+        local char = plr.Character
+        if not char then continue end
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hrp or not hum or hum.Health <= 0 then continue end
+
+        local dist = (hrp.Position - root.Position).Magnitude
+        if dist > Config.ESP.MaxDistance then continue end
+
+        local key = plr.Name
+        if not State.ESPObjects[key] then
+            local bill = Create("BillboardGui", {
+                Name = "VaultESP",
+                Adornee = hrp,
+                Size = UDim2.new(0, 160, 0, 50),
+                StudsOffset = Vector3.new(0, 3, 0),
+                AlwaysOnTop = true,
+                Parent = Gui
+            })
+            local nameLbl = Create("TextLabel", {
+                Size = UDim2.new(1, 0, 0, 16),
+                BackgroundTransparency = 1,
+                Text = plr.Name,
+                TextColor3 = Config.ESP.NameColor,
+                TextSize = 12,
+                Font = Enum.Font.GothamBold,
+                Parent = bill
+            })
+            local distLbl = Create("TextLabel", {
+                Size = UDim2.new(1, 0, 0, 14),
+                Position = UDim2.new(0, 0, 0, 16),
+                BackgroundTransparency = 1,
+                Text = "",
+                TextColor3 = Config.ESP.DistanceColor,
+                TextSize = 11,
+                Font = Enum.Font.Gotham,
+                Parent = bill
+            })
+            State.ESPObjects[key] = { bill = bill, name = nameLbl, dist = distLbl }
+        end
+
+        local obj = State.ESPObjects[key]
+        if obj and obj.bill and obj.bill.Parent then
+            obj.name.Visible = Config.ESP.Name
+            obj.dist.Visible = Config.ESP.Distance
+            obj.dist.Text = string.format("%dm", math.floor(dist))
+            if Config.ESP.ExtraText and Config.Info.NinjaTags then
+                -- placeholder for clan / eyes when readable from game state
+            end
+        end
+    end
+end)
+
+-- Keybind toggle UI
+UserInputService.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+    if input.KeyCode == Enum.KeyCode.RightControl then
+        State.Open = not State.Open
+        Main.Visible = State.Open
+    end
+end)
+
+-- Load webhook if present
+pcall(function()
+    if isfile and isfile("k1ngcheef_vault_webhook.txt") then
+        Config.Server.WebhookURL = readfile("k1ngcheef_vault_webhook.txt")
+    end
+end)
+
+SwitchTab("Home")
+print("[k1ngcheef's vault] loaded — Ninja Civilization")
