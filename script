@@ -17,7 +17,7 @@
       09  boot
 ]]
 
-local BUILD = "1.0.2"
+local BUILD = "1.0.3"
 local TITLE_MAIN = "k1ngcheef's"
 local TITLE_ACCENT = "vault"
 
@@ -386,6 +386,29 @@ local CATS = {
                 },
             },
             {
+                name = "Performance",
+                cards = {
+                    {
+                        title = "FPS Booster",
+                        items = {
+                            I("perf.fps", "Live FPS", "Frames per second, frame time and how many world objects are indexed."),
+                            T("perf.lite", "Lite Mode", "Draws less and stretches every background scan. Best first switch on a full server."),
+                            S("perf.fpsCap", "FPS Cap", "Calls the executor's setfpscap when available. 0 leaves the cap alone.", 0, 360, 1, 0, " fps"),
+                            D("perf.quality", "Graphics Quality", "Sets Roblox's rendering quality while active. Game default restores it.", { "Game default", "Lowest", "Low", "Medium", "High" }, "Game default"),
+                            T("perf.disableShadows", "Kill Global Shadows", "Turns Lighting.GlobalShadows off while on; restored when off."),
+                            T("perf.stripEffects", "Strip Post Effects", "Disables Bloom, Blur, DOF, SunRays, ColorCorrection and Clouds while on; restored when off."),
+                            B("perf.apply", "Apply Performance Settings", "Applies the cap, quality, shadows and effects right now."),
+                        },
+                    },
+                    {
+                        title = "What keeps it fast",
+                        items = {
+                            N("The remote sniffer hook only exists while the sniffer is on, the world index is rebuilt in small slices instead of one sweep, the HUD is tracked by event instead of scanning PlayerGui, and every engine loop checks its switches first."),
+                        },
+                    },
+                },
+            },
+            {
                 name = "About",
                 cards = {
                     {
@@ -505,6 +528,72 @@ local CATS = {
                         items = {
                             T("knock.helper", "Knock Helper", "Does it for you when you stand next to a knocked enemy. Right-click to bind a key", { bindable = true }),
                             D("knock.what", "What To Do", "Tie up needs a rope.", { "Tie up (needs rope)", "Finish held enemy", "Tie up then finish" }, "Tie up (needs rope)"),
+                        },
+                    },
+                },
+            },
+        },
+    },
+    {
+        name = "Movement", icon = "M",
+        tabs = {
+            {
+                name = "Speed & Jump",
+                cards = {
+                    {
+                        title = "Walk Speed",
+                        items = {
+                            T("move.speedOn", "Override Walk Speed", "Writes WalkSpeed on your Humanoid while on; restores the original when off.", { bindable = true }),
+                            S("move.walkSpeed", "Walk Speed", "Studs per second.", 8, 500, 1, 60, " studs/s"),
+                        },
+                    },
+                    {
+                        title = "Jump",
+                        items = {
+                            T("move.jumpOn", "Override Jump Power", "Writes JumpPower on your Humanoid while on; restores the original when off.", { bindable = true }),
+                            S("move.jumpPower", "Jump Power", "Jump height in studs.", 30, 1000, 5, 120, " studs"),
+                            T("move.infJump", "Infinite Jump", "Jumps again the moment your feet touch the ground while Space is held.", { bindable = true }),
+                            B("move.reset", "Restore Defaults", "Puts WalkSpeed and JumpPower back to the values the game gave you."),
+                        },
+                    },
+                },
+            },
+            {
+                name = "Fly",
+                cards = {
+                    {
+                        title = "Fly",
+                        items = {
+                            T("fly.enabled", "Fly", "WASD along the camera, Space up, LeftControl down. Client-side movement on your own root.", { bindable = true }),
+                            S("fly.speed", "Fly Speed", "Studs per second while flying.", 20, 500, 5, 80, " studs/s"),
+                        },
+                    },
+                },
+            },
+            {
+                name = "Noclip",
+                cards = {
+                    {
+                        title = "Noclip",
+                        items = {
+                            T("noclip.enabled", "Noclip", "Turns CanCollide off on your character parts while on and restores it when off.", { bindable = true }),
+                            N("Noclip only changes your own character locally; the server can still pull you back."),
+                        },
+                    },
+                },
+            },
+            {
+                name = "Teleport",
+                cards = {
+                    {
+                        title = "Teleport",
+                        items = {
+                            B("tp.boss", "Go To Nearest Boss", "Moves your root to the closest boss in the live entity list."),
+                            B("tp.meteor", "Go To Nearest Meteor", "Moves your root to the closest meteor in the world index."),
+                            B("tp.townhall", "Go To Nearest Town Hall", "Moves your root to the closest town hall in the world index."),
+                            B("tp.cursor", "Go To Cursor", "Moves your root to the mouse hit point."),
+                            B("tp.waypoint", "Save Waypoint Here", "Remembers your current position for this session."),
+                            B("tp.return", "Return To Waypoint", "Moves your root back to the saved waypoint."),
                         },
                     },
                 },
@@ -2154,6 +2243,7 @@ function KV.buildUI()
         local show = force
         if show == nil then show = not Win.Visible end
         Win.Visible = show
+        KV.WindowVisible = show
         if MinimizePill then MinimizePill.Visible = false end
         if not show then KV.closePopup() end
     end
@@ -2196,6 +2286,7 @@ function KV.buildUI()
     KV.ActiveTab = {}
     for _, cat in ipairs(KV.CATS) do KV.ActiveTab[cat.name] = cat.tabs[1].name end
     KV.SearchText = ""
+    KV.WindowVisible = true
     refreshNav()
     renderTabs()
     KV.renderPage()
@@ -2317,6 +2408,7 @@ for src, dst in pairs(ALIAS) do ALIAS_REV[dst] = src end
 
 KV.displayText = {}
 KV.DisplayLabels = {}
+KV.ChangeHooks = {}
 
 function KV.parseCsv(text)
     local out = {}
@@ -2467,6 +2559,12 @@ function KV.onValueChanged(id, value, old)
             if r then KV.FarmStartPos = r.Position end
         end
     end
+
+    if id == "diag.sniffer" then pcall(KV.installSniffer) end
+    local hooks = KV.ChangeHooks
+    if hooks then
+        for i = 1, #hooks do pcall(hooks[i], id, value, old) end
+    end
 end
 
 function KV.setValue(id, value, live)
@@ -2483,12 +2581,16 @@ KV.TriedCodes = {}
 
 function KV.refreshDisplays()
     if not KV.DisplayLabels then return end
+    if KV.WindowVisible == false then return end
     for id, lbl in pairs(KV.DisplayLabels) do
         if lbl and lbl.Parent then
             local fn = KV.displayText[id]
             if fn then
                 local ok, text = pcall(fn)
-                if ok then lbl.Text = tostring(text or "") end
+                if ok then
+                    text = tostring(text or "")
+                    if lbl.Text ~= text then lbl.Text = text end
+                end
             end
         end
     end
@@ -2645,16 +2747,39 @@ function KV.triggerClick(cd)
 end
 
 -- interact with a world object through whatever prompt/clickdetector sits on it
+local interactCache = setmetatable({}, { __mode = "k" })
+
+local function getInteractables(obj)
+    local list = interactCache[obj]
+    if list then return list end
+    list = {}
+    pcall(function()
+        for _, d in ipairs(obj:GetDescendants()) do
+            if d:IsA("ProximityPrompt") or d:IsA("ClickDetector") then
+                list[#list + 1] = d
+            end
+        end
+    end)
+    interactCache[obj] = list
+    return list
+end
+
 function KV.interactObject(obj, radius)
     if not obj then return false end
     radius = radius or 10
     local pos = KV.objPos(obj)
     if not pos then return false end
-    for _, d in ipairs(obj:GetDescendants()) do
-        if d:IsA("ProximityPrompt") and d.Enabled then
-            if KV.triggerPrompt(d) then return true end
-        elseif d:IsA("ClickDetector") then
-            if KV.triggerClick(d) then return true end
+    local list = getInteractables(obj)
+    for i = 1, #list do
+        local d = list[i]
+        if d.Parent then
+            if d:IsA("ProximityPrompt") then
+                if d.Enabled and KV.triggerPrompt(d) then return true end
+            elseif KV.triggerClick(d) then
+                return true
+            end
+        elseif i == #list then
+            interactCache[obj] = nil
         end
     end
     local w = KV.World or {}
@@ -2671,13 +2796,95 @@ function KV.interactObject(obj, radius)
     return false
 end
 
+-- HUD index -----------------------------------------------------------------
+-- The game's PlayerGui is large. Keep a live list of its controls instead of
+-- walking the whole tree on every tick.
+
+KV.Hud = nil
+KV.HudReady = false
+
+local function hudIsOurs(d)
+    local mg = KV.MainGui
+    if mg and (d == mg or d:IsDescendantOf(mg)) then return true end
+    local og = KV.OverlayGui
+    if og and (d == og or d:IsDescendantOf(og)) then return true end
+    return false
+end
+KV.hudIsOurs = hudIsOurs
+
+function KV.installHudWatch()
+    if KV.HudReady then return end
+    local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    if not pg then
+        task.spawn(function()
+            local ok, p = pcall(function() return LocalPlayer:WaitForChild("PlayerGui", 15) end)
+            if ok and p and not KV.HudReady then KV.installHudWatch() end
+        end)
+        return
+    end
+    if KV.HudReady then return end
+    KV.HudReady = true
+    local Hud = { values = {}, valueSet = {}, labels = {}, labelSet = {}, buttons = {}, buttonSet = {}, boxes = {}, boxSet = {} }
+    KV.Hud = Hud
+    local function removeAt(list, set, d)
+        local i = set[d]
+        if not i then return end
+        set[d] = nil
+        local last = #list
+        if i ~= last then
+            local moved = list[last]
+            list[i] = moved
+            set[moved] = i
+        end
+        list[last] = nil
+    end
+    local function addTo(list, set, d)
+        if set[d] then return end
+        list[#list + 1] = d
+        set[d] = #list
+    end
+    local function hudAdd(d)
+        if not KV.Running or not d or hudIsOurs(d) then return end
+        if d:IsA("ValueBase") then addTo(Hud.values, Hud.valueSet, d)
+        elseif d:IsA("TextLabel") then addTo(Hud.labels, Hud.labelSet, d)
+        elseif d:IsA("TextButton") or d:IsA("ImageButton") then addTo(Hud.buttons, Hud.buttonSet, d)
+        elseif d:IsA("TextBox") then addTo(Hud.boxes, Hud.boxSet, d)
+        end
+    end
+    local function hudRemove(d)
+        if not d then return end
+        if Hud.valueSet[d] then removeAt(Hud.values, Hud.valueSet, d) end
+        if Hud.labelSet[d] then removeAt(Hud.labels, Hud.labelSet, d) end
+        if Hud.buttonSet[d] then removeAt(Hud.buttons, Hud.buttonSet, d) end
+        if Hud.boxSet[d] then removeAt(Hud.boxes, Hud.boxSet, d) end
+    end
+    pg.DescendantAdded:Connect(function(d) pcall(hudAdd, d) end)
+    pg.DescendantRemoved:Connect(function(d) pcall(hudRemove, d) end)
+    task.spawn(function()
+        local stack = { pg }
+        local n = 0
+        while #stack > 0 and KV.Running do
+            local inst = table.remove(stack)
+            if inst ~= pg then pcall(hudAdd, inst) end
+            local kids = inst:GetChildren()
+            for i = 1, #kids do stack[#stack + 1] = kids[i] end
+            n = n + 1
+            if n % 150 == 0 then task.wait() end
+        end
+    end)
+end
+
 -- find and click a visible GUI button whose text or name matches patterns
 function KV.clickGui(patterns, filter)
-    local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-    if not pg then return false end
-    for _, d in ipairs(pg:GetDescendants()) do
-        if (d:IsA("TextButton") or d:IsA("ImageButton")) and d.Visible and d.AbsoluteSize.X > 1 then
-            if KV.MainGui and d:IsDescendantOf(KV.MainGui) then continue end
+    local hud = KV.Hud
+    if not hud then
+        KV.installHudWatch()
+        return false
+    end
+    local buttons = hud.buttons
+    for i = 1, #buttons do
+        local d = buttons[i]
+        if d.Parent and d.Visible and d.AbsoluteSize.X > 1 and not hudIsOurs(d) then
             local text = (d:IsA("TextButton") and d.Text) or ""
             local hay = tostring(d.Name) .. " " .. tostring(text)
             if KV.containsAny(hay, patterns) then
@@ -2701,9 +2908,12 @@ KV.StatKeys = {
     kills = { "kills" }, height = { "height" }, armor = { "armor" },
 }
 
+local labelCache, labelCacheCount = {}, 0
+
 local function scanValueObject(obj, source, out)
-    local ok, v = pcall(function() return obj.Value end)
-    if ok and (type(v) == "number" or type(v) == "string" or type(v) == "boolean") then
+    local v = obj.Value
+    local t = type(v)
+    if t == "number" or t == "string" or t == "boolean" then
         out[#out + 1] = { name = string.lower(obj.Name), value = v, source = source }
     end
 end
@@ -2732,29 +2942,42 @@ function KV.refreshStats()
             if c:IsA("ValueBase") then scanValueObject(c, "char", out) end
         end
     end
-    local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-    if pg then
-        local count = 0
-        local labels = 0
-        for _, d in ipairs(pg:GetDescendants()) do
-            if d:IsA("ValueBase") then
-                scanValueObject(d, "gui", out)
-                count = count + 1
-                if count > 400 then break end
-            elseif d:IsA("TextLabel") and (not KV.MainGui or not d:IsDescendantOf(KV.MainGui)) then
-                -- The game's own HUD shows Strength, Chakra, Hunger, Kills, Job,
-                -- Height, Generation as "Label" + number in adjacent labels.
+    local hud = KV.Hud
+    if hud then
+        local values = hud.values
+        for i = 1, #values do
+            local d = values[i]
+            if d.Parent then scanValueObject(d, "gui", out) end
+            if i >= 400 then break end
+        end
+        -- The game's own HUD shows Strength, Chakra, Hunger, Kills, Job,
+        -- Height, Generation as "Label" + number in adjacent labels.
+        local labels = hud.labels
+        local seen = 0
+        for i = 1, #labels do
+            local d = labels[i]
+            if d.Parent then
                 local txt = d.Text
                 if type(txt) == "string" and #txt > 0 and #txt <= 64 then
-                    local k, v = string.match(txt, "^%s*([%a][%w%s/'%-]-)%s*[:=]%s*([%d%.]+%s*[xX%%]?)%s*$")
-                    if not k then
-                        k, v = string.match(txt, "^%s*([%a][%w%s/'%-]-)%s+([%d%.]+%.?%d*%s*[xX%%]?)%s*$")
+                    local parsed = labelCache[txt]
+                    if parsed == nil then
+                        local k, v = string.match(txt, "^%s*([%a][%w%s/'%-]-)%s*[:=]%s*([%d%.]+%s*[xX%%]?)%s*$")
+                        if not k then
+                            k, v = string.match(txt, "^%s*([%a][%w%s/'%-]-)%s+([%d%.]+%.?%d*%s*[xX%%]?)%s*$")
+                        end
+                        if k and v then parsed = { k = string.lower(k), v = v } else parsed = false end
+                        if labelCacheCount >= 3000 then
+                            labelCache = {}
+                            labelCacheCount = 0
+                        end
+                        labelCache[txt] = parsed
+                        labelCacheCount = labelCacheCount + 1
                     end
-                    if k and v then
-                        out[#out + 1] = { name = string.lower(k), value = v, source = "gui" }
+                    if parsed then
+                        out[#out + 1] = { name = parsed.k, value = parsed.v, source = "gui" }
                     end
-                    labels = labels + 1
-                    if labels > 600 then break end
+                    seen = seen + 1
+                    if seen >= 600 then break end
                 end
             end
         end
@@ -2821,7 +3044,8 @@ end
 
 function KV.getPlayerTags(player)
     local cached = KV.TagCache[player]
-    if cached and os.clock() - cached.time < 1.0 then return cached.tags end
+    local ttl = KV.State["perf.lite"] == true and 8.0 or 3.0
+    if cached and os.clock() - cached.time < ttl then return cached.tags end
     local tags = { raw = {} }
 
     local function fromName(name, value)
@@ -2874,11 +3098,15 @@ end
 
 function KV.tagsExtra(player)
     local tags = KV.getPlayerTags(player)
-    local parts = {}
-    local fields = KV.list("tags.fields") or {}
+    local fields = KV.list("tags.fields")
     local function allowed(name)
         return type(fields) == "table" and fields[name] == true
     end
+    local key = (allowed("Village") and "1" or "0") .. (allowed("Age") and "1" or "0")
+        .. (allowed("Clan") and "1" or "0") .. (allowed("Eyes") and "1" or "0")
+        .. (allowed("Traits") and "1" or "0")
+    if tags._extraKey == key and tags._extra ~= nil then return tags._extra end
+    local parts = {}
     if allowed("Village") and tags.village then parts[#parts + 1] = "Village: " .. tags.village end
     if allowed("Age") and tags.age then parts[#parts + 1] = "Age: " .. tags.age end
     if allowed("Clan") and tags.clan then parts[#parts + 1] = "Clan: " .. tags.clan end
@@ -2893,7 +3121,10 @@ function KV.tagsExtra(player)
             end
         end
     end
-    return table.concat(parts, " · ")
+    local out = table.concat(parts, " · ")
+    tags._extraKey = key
+    tags._extra = out
+    return out
 end
 
 -- remote threat watch + sniffer ----------------------------------------------
@@ -2959,37 +3190,68 @@ function KV.fmtArg(v)
     return "<" .. tostring(t) .. ">"
 end
 
-function KV.installSniffer()
-    if KV.SnifferInstalled then return end
-    local ok, err = pcall(function()
-        local gmt = getrawmetatable(game)
-        if not gmt then return end
-        local old = rawget(gmt, "__namecall")
-        if not old then return end
+-- The hook is only patched into the game's metatable while the sniffer switch is
+-- on. While it is off no wrapper sits on __namecall at all, so the game's own
+-- calls pay nothing for the feature existing.
+local function setSnifferHook(on)
+    local sm = KV.SnifferMeta
+    if not sm then
+        local ok, meta = pcall(function()
+            local gmt = getrawmetatable(game)
+            if not gmt then return nil end
+            local old = rawget(gmt, "__namecall")
+            if not old then return nil end
+            return { gmt = gmt, old = old }
+        end)
+        if not ok or not meta then return false end
+        sm = meta
+        KV.SnifferMeta = sm
+    end
+    local gmt = sm.gmt
+    local sr = setreadonly
+    if on then
+        if sm.hook then return true end
         local hook = function(self, ...)
-            local a = table.pack(...)
-            if KV.State["diag.sniffer"] == true then
-                pcall(function()
-                    local gname = getnamecallmethod
-                    local method = type(gname) == "function" and gname() or nil
-                    if method == "FireServer" or method == "InvokeServer" then
-                        local lname = typeof(self) == "Instance" and (self:GetFullName()) or tostring(self)
-                        local parts = {}
-                        for i = 1, a.n do parts[i] = KV.fmtArg(a[i]) end
-                        KV.log("sniff " .. lname .. ":" .. method .. "(" .. table.concat(parts, ", ") .. ")")
-                    end
-                end)
-            end
-            return old(self, ...)
+            if KV.State["diag.sniffer"] ~= true then return sm.old(self, ...) end
+            -- Capture varargs inside this vararg function before pcall
+            -- to avoid creating a new vararg scope inside pcall.
+            local n = select("#", ...)
+            local args = {...}
+            pcall(function()
+                local gname = getnamecallmethod
+                local method = type(gname) == "function" and gname() or nil
+                if method == "FireServer" or method == "InvokeServer" then
+                    local lname = typeof(self) == "Instance" and self:GetFullName() or tostring(self)
+                    local parts = {}
+                    for i = 1, n do parts[i] = KV.fmtArg(args[i]) end
+                    KV.log("sniff " .. lname .. ":" .. method .. "(" .. table.concat(parts, ", ") .. ")")
+                end
+            end)
+            return sm.old(self, ...)
         end
         if type(newcclosure) == "function" then hook = newcclosure(hook) end
-        local sr = setreadonly
         if type(sr) == "function" then pcall(sr, gmt, false) end
-        gmt.__namecall = hook
+        pcall(function() gmt.__namecall = hook end)
         if type(sr) == "function" then pcall(sr, gmt, true) end
+        sm.hook = hook
         KV.SnifferInstalled = true
-    end)
-    if not ok then KV.log("sniffer not installed: " .. tostring(err)) end
+        return true
+    end
+    if not sm.hook then return true end
+    if type(sr) == "function" then pcall(sr, gmt, false) end
+    pcall(function() gmt.__namecall = sm.old end)
+    if type(sr) == "function" then pcall(sr, gmt, true) end
+    sm.hook = nil
+    KV.SnifferInstalled = false
+    return true
+end
+
+function KV.installSniffer()
+    local want = KV.State["diag.sniffer"] == true
+    if want and KV.SnifferInstalled then return end
+    if not want and not KV.SnifferInstalled then return end
+    local ok, err = pcall(setSnifferHook, want)
+    if not ok then KV.log("sniffer hook failed: " .. tostring(err)) end
 end
 
 -- discovery ------------------------------------------------------------------
@@ -3033,83 +3295,129 @@ end
 
 KV.World = {}
 KV.WorldScanned = 0
+KV.WorldMatched = setmetatable({}, { __mode = "k" })
 
-local WORLD_SCAN_CAP = 45000
+local WORLD_SCAN_CAP = 60000
+local WORLD_SLICE = 350
+local WORLD_CAT_CAP = 900
+
+local function emptyWorld()
+    local w = { prompts = {}, clicks = {} }
+    for cat in pairs(KV.Patterns) do w[cat] = {} end
+    return w
+end
+
+local function addWorld(w, cat, obj, pos)
+    local list = w[cat]
+    if list and #list < WORLD_CAT_CAP then
+        list[#list + 1] = { obj = obj, pos = pos }
+    end
+end
+
+-- one instance into the world tables; gives up early on instances that match nothing
+local function classifyNode(w, matched, npcs, d)
+    if d:IsA("ProximityPrompt") then
+        local pos = d.Parent and KV.objPos(d.Parent)
+        if pos and #w.prompts < 300 then w.prompts[#w.prompts + 1] = { obj = d, pos = pos } end
+        return
+    elseif d:IsA("ClickDetector") then
+        local pos = d.Parent and KV.objPos(d.Parent)
+        if pos and #w.clicks < 200 then w.clicks[#w.clicks + 1] = { obj = d, pos = pos } end
+        return
+    elseif d:IsA("Model") then
+        local hum = d:FindFirstChildOfClass("Humanoid")
+        if hum and not Players:GetPlayerFromCharacter(d) then
+            npcs[d] = hum
+        end
+        local lower = lowerName(d)
+        local rtype = d:GetAttribute("ResourceType")
+        local treeStage = d:GetAttribute("TreeStage")
+        local rcat = nil
+        if type(rtype) == "string" then
+            rcat = RESOURCE_CAT[rtype]
+        elseif treeStage ~= nil then
+            rcat = "tree"
+        end
+        local any = rcat ~= nil
+        local hits = nil
+        for cat, pats in pairs(KV.Patterns) do
+            if matchesPatterns(lower, pats) then
+                if not hits then hits = {} end
+                hits[#hits + 1] = cat
+                any = true
+            end
+        end
+        if any then
+            local pos = KV.objPos(d)
+            if pos then
+                matched[d] = true
+                if rcat then addWorld(w, rcat, d, pos) end
+                if hits then
+                    for i = 1, #hits do
+                        if hits[i] ~= rcat then addWorld(w, hits[i], d, pos) end
+                    end
+                end
+            end
+        end
+        return
+    elseif d:IsA("BasePart") and not d:IsA("Terrain") then
+        local lower = lowerName(d)
+        local hits = nil
+        for cat, pats in pairs(KV.Patterns) do
+            if matchesPatterns(lower, pats) then
+                if not hits then hits = {} end
+                hits[#hits + 1] = cat
+            end
+        end
+        if hits then
+            local anc = d.Parent
+            local inside = false
+            for _ = 1, 8 do
+                if not anc then break end
+                if matched[anc] then inside = true; break end
+                anc = anc.Parent
+            end
+            if not inside then
+                for i = 1, #hits do addWorld(w, hits[i], d, d.Position) end
+            end
+        end
+    end
+end
 
 function KV.scanWorld()
     if KV.WorldBusy then return end
     KV.WorldBusy = true
+    local gen = (KV.WorldGen or 0) + 1
+    KV.WorldGen = gen
     task.spawn(function()
-        local world = { prompts = {}, clicks = {} }
-        for cat in pairs(KV.Patterns) do world[cat] = {} end
+        local world = emptyWorld()
+        local matched = setmetatable({}, { __mode = "k" })
+        local npcs = setmetatable({}, { __mode = "k" })
         local ok = pcall(function()
-            local desc = Workspace:GetDescendants()
-            if #desc > WORLD_SCAN_CAP then
-                local cut = {}
-                for i = 1, WORLD_SCAN_CAP do cut[i] = desc[i] end
-                desc = cut
-            end
-            local matchedModels = {}
-            for i, d in ipairs(desc) do
-                if KV.Running and i % 2000 == 0 then task.wait() end
-                if d:IsA("ProximityPrompt") then
-                    local pos = d.Parent and KV.objPos(d.Parent)
-                    if pos and #world.prompts < 300 then world.prompts[#world.prompts + 1] = { obj = d, pos = pos } end
-                elseif d:IsA("ClickDetector") then
-                    local pos = d.Parent and KV.objPos(d.Parent)
-                    if pos and #world.clicks < 200 then world.clicks[#world.clicks + 1] = { obj = d, pos = pos } end
-                elseif d:IsA("Model") then
-                    local lower = lowerName(d)
-                    local rtype = d:GetAttribute("ResourceType")
-                    local treeStage = d:GetAttribute("TreeStage")
-                    local rcat = nil
-                    if type(rtype) == "string" then
-                        rcat = RESOURCE_CAT[rtype]
-                    elseif treeStage ~= nil then
-                        rcat = "tree"
-                    end
-                    local pos = KV.objPos(d)
-                    if pos then
-                        if rcat then
-                            matchedModels[d] = true
-                            world[rcat][#world[rcat] + 1] = { obj = d, pos = pos }
-                        end
-                        for cat, pats in pairs(KV.Patterns) do
-                            if matchesPatterns(lower, pats) then
-                                if not matchedModels[d] then
-                                    matchedModels[d] = true
-                                    world[cat][#world[cat] + 1] = { obj = d, pos = pos }
-                                elseif cat ~= rcat then
-                                    world[cat][#world[cat] + 1] = { obj = d, pos = pos }
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-            for i, d in ipairs(desc) do
-                if KV.Running and i % 2000 == 0 then task.wait() end
-                if d:IsA("BasePart") and not d:IsA("Terrain") then
-                    local anc = d.Parent
-                    local inside = false
-                    for _ = 1, 8 do
-                        if not anc then break end
-                        if matchedModels[anc] then inside = true; break end
-                        anc = anc.Parent
-                    end
-                    if not inside then
-                        local lower = lowerName(d)
-                        for cat, pats in pairs(KV.Patterns) do
-                            if matchesPatterns(lower, pats) then
-                                world[cat][#world[cat] + 1] = { obj = d, pos = d.Position }
-                            end
-                        end
-                    end
+            local stack = { Workspace }
+            local visited = 0
+            while #stack > 0 and visited < WORLD_SCAN_CAP and KV.Running and KV.WorldGen == gen do
+                local node = table.remove(stack)
+                local kids = node:GetChildren()
+                for i = #kids, 1, -1 do stack[#stack + 1] = kids[i] end
+                if node ~= Workspace then
+                    visited = visited + 1
+                    classifyNode(world, matched, npcs, node)
+                    if visited % WORLD_SLICE == 0 then task.wait() end
                 end
             end
         end)
-        if ok and KV.Running then
+        if ok and KV.Running and KV.WorldGen == gen then
+            local total = #world.prompts + #world.clicks
+            for _, list in pairs(world) do
+                if type(list) == "table" and list ~= world.prompts and list ~= world.clicks then
+                    total = total + #list
+                end
+            end
             KV.World = world
+            KV.WorldCount = total
+            KV.WorldMatched = matched
+            KV.NPCSet = npcs
             KV.WorldScanned = os.clock()
         end
         KV.WorldBusy = false
@@ -3167,9 +3475,14 @@ function KV.travelTo(goal, stop, mode)
 end
 
 function KV.travelClear()
+    local had = travel.goal ~= nil
     travel.goal = nil
     local hum = KV.hum()
-    if hum and hum.MoveTo then pcall(function() hum:MoveTo(KV.rootPos() or Vector3.zero) end) end
+    if had and hum and hum.MoveTo then pcall(function() hum:MoveTo(KV.rootPos() or Vector3.zero) end) end
+end
+
+function KV.hasTravel()
+    return travel.goal ~= nil
 end
 
 function KV.travelArrived(goal, stop)
@@ -3221,21 +3534,63 @@ end
 
 KV.NPCs = {}
 KV.Entities = {}
+KV.NPCSet = setmetatable({}, { __mode = "k" })
+KV.AddedModels = {}
+KV.WorldWatchReady = false
+
+-- New character models are queued by the workspace watcher and registered on the
+-- next NPC tick; the world sweep also rebuilds the set. No full-tree walks.
+function KV.installWorldWatch()
+    if KV.WorldWatchReady then return end
+    KV.WorldWatchReady = true
+    pcall(function()
+        Workspace.DescendantAdded:Connect(function(d)
+            if not KV.Running then return end
+            local cls = d.ClassName
+            if cls == "Model" or cls == "Humanoid" then
+                local q = KV.AddedModels
+                if #q < 600 then q[#q + 1] = d end
+            end
+        end)
+    end)
+end
 
 function KV.refreshNPCs()
-    local list = {}
-    pcall(function()
-        for _, d in ipairs(Workspace:GetDescendants()) do
-            if #list >= 160 then break end
-            if d:IsA("Model") then
-                local hum = d:FindFirstChildOfClass("Humanoid")
-                if hum and not Players:GetPlayerFromCharacter(d) then
-                    local root = d:FindFirstChild("HumanoidRootPart") or d.PrimaryPart
-                    if root then list[#list + 1] = { model = d, hum = hum, root = root } end
+    local added = KV.AddedModels
+    if added and #added > 0 then
+        local n = #added
+        for i = 1, n do
+            local d = added[i]
+            added[i] = nil
+            local model = nil
+            if d:IsA("Humanoid") then
+                model = d.Parent
+            elseif d:IsA("Model") then
+                model = d
+            end
+            if model and model:IsA("Model") and model.Parent then
+                local hum = model:FindFirstChildOfClass("Humanoid")
+                if hum and not Players:GetPlayerFromCharacter(model) then
+                    KV.NPCSet[model] = hum
                 end
             end
         end
-    end)
+    end
+    local list = {}
+    local dead = nil
+    for model, hum in pairs(KV.NPCSet) do
+        if model.Parent and hum.Parent then
+            if #list < 200 then
+                list[#list + 1] = { model = model, hum = hum }
+            end
+        else
+            dead = dead or {}
+            dead[#dead + 1] = model
+        end
+    end
+    if dead then
+        for i = 1, #dead do KV.NPCSet[dead[i]] = nil end
+    end
     KV.NPCs = list
 end
 
@@ -3253,10 +3608,13 @@ function KV.refreshEntities()
             end
         end
     end
-    for _, n in ipairs(KV.NPCs) do
-        if n.model.Parent and n.root.Parent then
-            local boss = KV.isBossName(n.model.Name) or (tonumber(n.hum.MaxHealth) or 100) >= 400
-            list[#list + 1] = { kind = boss and "Boss" or "NPC", model = n.model, hum = n.hum, root = n.root, name = n.model.Name }
+    for _, n in ipairs(KV.NPCs or {}) do
+        local model = n.model
+        local hum = n.hum
+        local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+        if model.Parent and hum.Parent and root and root:IsA("BasePart") then
+            local boss = KV.isBossName(model.Name) or (tonumber(hum.MaxHealth) or 100) >= 400
+            list[#list + 1] = { kind = boss and "Boss" or "NPC", model = model, hum = hum, root = root, name = model.Name }
         end
     end
     KV.Entities = list
@@ -3462,11 +3820,13 @@ function KV.dumpChar()
     if bp then
         for _, c in ipairs(bp:GetChildren()) do add("  backpack " .. c.ClassName .. " " .. c.Name) end
     end
-    local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-    if pg then
+    local hud = KV.Hud
+    if hud then
         local shown = 0
-        for _, d in ipairs(pg:GetDescendants()) do
-            if (d:IsA("TextButton") or d:IsA("ImageButton")) and d.Visible then
+        local list = hud.buttons
+        for i = 1, #list do
+            local d = list[i]
+            if d.Parent and d.Visible and not hudIsOurs(d) then
                 add("  button " .. d.Name .. " text=" .. tostring(d:IsA("TextButton") and d.Text or "") .. " size=" .. tostring(d.AbsoluteSize))
                 shown = shown + 1
                 if shown >= 40 then break end
@@ -3510,6 +3870,12 @@ function KV.onButton(id)
         if KV.rejoin then KV.rejoin() end
     elseif id == "webhook.test" then
         if KV.testWebhook then KV.testWebhook() end
+    elseif id == "perf.apply" then
+        if KV.applyPerf then KV.applyPerf() end
+        KV.Notify("Performance", "Cap, quality, shadows and effects applied.")
+    elseif id == "move.reset" or tostring(id):sub(1, 3) == "tp." then
+        KV.onValueChanged(id, true, nil)
+        KV.refreshBindVisuals()
     end
 end
 
@@ -3521,6 +3887,346 @@ function KV.unload()
     if KV.MainGui then pcall(function() KV.MainGui:Destroy() end) end
     if KV.OverlayGui then pcall(function() KV.OverlayGui:Destroy() end) end
     KV.log("unloaded")
+end
+
+
+-- ===== 04_perf.lua =====
+-- performance and movement engines -------------------------------------------
+
+local UIS = UserInputService
+
+local QUALITY_MAP = {
+    ["Lowest"] = "Level01",
+    ["Low"] = "Level04",
+    ["Medium"] = "Level08",
+    ["High"] = "Level15",
+}
+
+local EFFECT_CLASSES = {
+    BloomEffect = true, BlurEffect = true, DepthOfFieldEffect = true,
+    SunRaysEffect = true, ColorCorrectionEffect = true, Clouds = true,
+}
+
+KV.Perf = { origQuality = nil, origShadows = nil, effects = {} }
+
+local function getLighting()
+    local ok, l = pcall(function() return game:GetService("Lighting") end)
+    return ok and l or nil
+end
+
+local function getSettingsObj()
+    local fn = settings
+    if type(fn) ~= "function" then return nil end
+    local ok, s = pcall(fn)
+    if ok and type(s) == "table" then return s end
+    return nil
+end
+
+function KV.applyFpsCap()
+    local cap = KV.num("perf.fpsCap")
+    if cap > 0 then
+        local fn = setfpscap
+        if type(fn) == "function" then pcall(fn, cap) end
+    end
+end
+
+function KV.applyQuality()
+    local choice = KV.str("perf.quality")
+    local s = getSettingsObj()
+    if not s then return end
+    local okR, rendering = pcall(function() return s.Rendering end)
+    if not okR or not rendering then return end
+    if choice == "Game default" or choice == "" then
+        if KV.Perf.origQuality ~= nil then
+            pcall(function() rendering.QualityLevel = KV.Perf.origQuality end)
+        end
+        return
+    end
+    if KV.Perf.origQuality == nil then
+        local okG, cur = pcall(function() return rendering.QualityLevel end)
+        if okG then KV.Perf.origQuality = cur end
+    end
+    local level = QUALITY_MAP[choice]
+    if level and Enum.QualityLevel[level] then
+        pcall(function() rendering.QualityLevel = Enum.QualityLevel[level] end)
+    end
+end
+
+function KV.applyShadows()
+    local lighting = getLighting()
+    if not lighting then return end
+    if KV.Perf.origShadows == nil then KV.Perf.origShadows = lighting.GlobalShadows end
+    local want = KV.State["perf.disableShadows"] == true
+    pcall(function() lighting.GlobalShadows = want and false or KV.Perf.origShadows end)
+end
+
+function KV.applyEffects()
+    local lighting = getLighting()
+    if not lighting then return end
+    local restore = KV.State["perf.stripEffects"] ~= true
+    if restore then
+        for obj, was in pairs(KV.Perf.effects) do
+            if obj and obj.Parent then pcall(function() obj.Enabled = was end) end
+        end
+        KV.Perf.effects = {}
+        return
+    end
+    local kids = lighting:GetChildren()
+    for i = 1, #kids do
+        local d = kids[i]
+        if EFFECT_CLASSES[d.ClassName] and KV.Perf.effects[d] == nil then
+            local okE, was = pcall(function() return d.Enabled end)
+            if okE then
+                KV.Perf.effects[d] = was
+                pcall(function() d.Enabled = false end)
+            end
+        end
+    end
+end
+
+function KV.applyPerf()
+    KV.applyFpsCap()
+    KV.applyQuality()
+    KV.applyShadows()
+    KV.applyEffects()
+end
+
+KV.displayText["perf.fps"] = function()
+    local fps = KV.Fps or 0
+    local ms = fps > 0 and (1000 / fps) or 0
+    local objects = KV.WorldCount or 0
+    local capFn = type(setfpscap) == "function"
+    local cap = KV.num("perf.fpsCap")
+    return string.format("%.1f fps   %.1f ms", fps, ms)
+        .. "\nWorld objects: " .. tostring(objects) .. "   NPCs: " .. tostring(#(KV.NPCs or {}))
+        .. "\nLite: " .. (KV.State["perf.lite"] == true and "on" or "off")
+        .. "   Cap: " .. (cap > 0 and tostring(math.floor(cap)) or (capFn and "off" or "n/a"))
+end
+
+KV.ChangeHooks[#KV.ChangeHooks + 1] = function(id, value)
+    if id == "perf.fpsCap" then
+        KV.applyFpsCap()
+    elseif id == "perf.quality" then
+        KV.applyQuality()
+    elseif id == "perf.disableShadows" then
+        KV.applyShadows()
+    elseif id == "perf.stripEffects" then
+        KV.applyEffects()
+    end
+end
+
+-- movement ---------------------------------------------------------------------
+
+local Move = {
+    origWalk = nil, origJump = nil,
+    noclipSaved = {}, noclipAt = 0,
+    waypoint = nil,
+}
+KV.Move = Move
+
+local function keyDown(name)
+    local kc = Enum.KeyCode[name]
+    if not kc then return false end
+    local ok, down = pcall(function() return UIS:IsKeyDown(kc) end)
+    return ok and down == true
+end
+
+function KV.teleportTo(pos)
+    if typeof(pos) ~= "Vector3" then return false end
+    local root = KV.root()
+    if not root then return false end
+    local ok = pcall(function() root.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0)) end)
+    if ok then
+        local hum = KV.hum()
+        if hum then pcall(function() hum:MoveTo(pos) end) end
+    end
+    return ok
+end
+
+function KV.restoreMovement()
+    local hum = KV.hum()
+    if hum then
+        if Move.origWalk ~= nil then pcall(function() hum.WalkSpeed = Move.origWalk end) end
+        if Move.origJump ~= nil then pcall(function() hum.JumpPower = Move.origJump end) end
+    end
+    Move.origWalk = nil
+    Move.origJump = nil
+end
+
+function KV.resetWalk()
+    Move.origWalk = nil
+    local hum = KV.hum()
+    if hum then
+        local base = KV.Controls["move.walkSpeed"] and KV.Controls["move.walkSpeed"].default or 60
+        pcall(function() hum.WalkSpeed = 16 end)
+    end
+end
+
+local function restoreNoclip()
+    for part, was in pairs(Move.noclipSaved) do
+        if part and part.Parent then pcall(function() part.CanCollide = was end) end
+    end
+    Move.noclipSaved = {}
+end
+KV.restoreNoclip = restoreNoclip
+
+KV.ChangeHooks[#KV.ChangeHooks + 1] = function(id, value)
+    if id == "move.speedOn" then
+        local hum = KV.hum()
+        if value == true then
+            if hum and Move.origWalk == nil then Move.origWalk = hum.WalkSpeed end
+        else
+            if hum and Move.origWalk ~= nil then pcall(function() hum.WalkSpeed = Move.origWalk end) end
+            Move.origWalk = nil
+        end
+    elseif id == "move.jumpOn" then
+        local hum = KV.hum()
+        if value == true then
+            if hum and Move.origJump == nil then Move.origJump = hum.JumpPower end
+        else
+            if hum and Move.origJump ~= nil then pcall(function() hum.JumpPower = Move.origJump end) end
+            Move.origJump = nil
+        end
+    elseif id == "move.reset" then
+        KV.State["move.speedOn"] = false
+        KV.State["move.jumpOn"] = false
+        KV.State["move.infJump"] = false
+        KV.restoreMovement()
+    elseif id == "noclip.enabled" and value ~= true then
+        restoreNoclip()
+    end
+end
+
+local function flyStep(dt, root, cam)
+    local speed = KV.num("fly.speed")
+    if speed <= 0 then speed = 80 end
+    local cf = cam.CFrame
+    local look, right = cf.LookVector, cf.RightVector
+    local fwd = (keyDown("W") and 1 or 0) - (keyDown("S") and 1 or 0)
+    local side = (keyDown("D") and 1 or 0) - (keyDown("A") and 1 or 0)
+    local vert = (keyDown("Space") and 1 or 0) - (keyDown("LeftControl") and 1 or 0)
+    local dir = look * fwd + right * side + Vector3.new(0, vert, 0)
+    if dir.Magnitude > 0.01 then
+        local delta = dir.Unit * speed * dt
+        pcall(function() root.CFrame = root.CFrame + delta end)
+    end
+    pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+end
+
+function KV.moveTick(dt)
+    if not KV.Running then return end
+    local s = KV.State
+    local root = KV.root()
+    local hum = KV.hum()
+    if not (root and hum) then return end
+
+    if s["move.speedOn"] == true then
+        local want = KV.num("move.walkSpeed")
+        if want > 0 and hum.WalkSpeed ~= want then
+            pcall(function() hum.WalkSpeed = want end)
+        end
+    end
+
+    if s["move.jumpOn"] == true then
+        local want = KV.num("move.jumpPower")
+        if want > 0 and hum.JumpPower ~= want then
+            pcall(function()
+                hum.UseJumpPower = true
+                hum.JumpPower = want
+            end)
+        end
+    end
+
+    if s["move.infJump"] == true and keyDown("Space") then
+        if hum.FloorMaterial ~= Enum.Material.Air then
+            pcall(function() hum.Jump = true end)
+        end
+    end
+
+    if s["fly.enabled"] == true then
+        local cam = workspace.CurrentCamera
+        if cam then pcall(flyStep, dt, root, cam) end
+    end
+
+    if s["noclip.enabled"] == true then
+        local now = os.clock()
+        if now - Move.noclipAt >= 0.4 then
+            Move.noclipAt = now
+            local char = LocalPlayer.Character
+            if char then
+                local parts = char:GetDescendants()
+                for i = 1, #parts do
+                    local p = parts[i]
+                    if p:IsA("BasePart") and Move.noclipSaved[p] == nil then
+                        Move.noclipSaved[p] = p.CanCollide
+                        pcall(function() p.CanCollide = false end)
+                    elseif p:IsA("BasePart") and p.CanCollide then
+                        pcall(function() p.CanCollide = false end)
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- teleport actions -------------------------------------------------------------
+
+function KV.goNearestBoss()
+    local rootPos = KV.rootPos()
+    if not rootPos then return false end
+    local best, bestD = nil, math.huge
+    for _, e in ipairs(KV.Entities or {}) do
+        if e.kind == "Boss" and e.root then
+            local d = KV.flatDist(rootPos, e.root.Position)
+            if d < bestD then best, bestD = e.root.Position, d end
+        end
+    end
+    if not best then
+        for _, n in ipairs(KV.NPCs or {}) do
+            if KV.isBossName(n.model.Name) then
+                local r = n.model:FindFirstChild("HumanoidRootPart") or n.model.PrimaryPart
+                if r then
+                    local d = KV.flatDist(rootPos, r.Position)
+                    if d < bestD then best, bestD = r.Position, d end
+                end
+            end
+        end
+    end
+    if not best then return false end
+    return KV.teleportTo(best)
+end
+
+function KV.goCategory(cat)
+    local rootPos = KV.rootPos()
+    if not rootPos then return false end
+    local hit = KV.nearest(cat, rootPos, 6000)
+    if not hit then return false end
+    return KV.teleportTo(hit.pos)
+end
+
+function KV.goCursor()
+    local ok, mouse = pcall(function() return LocalPlayer:GetMouse() end)
+    if not ok or not mouse then return false end
+    local okH, hit = pcall(function() return mouse.Hit end)
+    if not okH or not hit then return false end
+    return KV.teleportTo(hit.Position)
+end
+
+KV.ChangeHooks[#KV.ChangeHooks + 1] = function(id)
+    if id == "tp.boss" then
+        if KV.goNearestBoss() then KV.Notify("Teleport", "Moved to the nearest boss.") else KV.Notify("Teleport", "No boss found.") end
+    elseif id == "tp.meteor" then
+        if KV.goCategory("meteor") then KV.Notify("Teleport", "Moved to the nearest meteor.") else KV.Notify("Teleport", "No meteor indexed yet.") end
+    elseif id == "tp.townhall" then
+        if KV.goCategory("townhall") then KV.Notify("Teleport", "Moved to the nearest town hall.") else KV.Notify("Teleport", "No town hall indexed yet.") end
+    elseif id == "tp.cursor" then
+        if KV.goCursor() then KV.Notify("Teleport", "Moved to the cursor.") else KV.Notify("Teleport", "Cursor hit unavailable.") end
+    elseif id == "tp.waypoint" then
+        local p = KV.rootPos()
+        if p then Move.waypoint = p; KV.Notify("Waypoint", "Saved at " .. tostring(math.floor(p.X)) .. ", " .. tostring(math.floor(p.Z))) else KV.Notify("Waypoint", "No character root.") end
+    elseif id == "tp.return" then
+        if Move.waypoint and KV.teleportTo(Move.waypoint) then KV.Notify("Waypoint", "Back at the saved point.") else KV.Notify("Waypoint", "No waypoint saved.") end
+    end
 end
 
 
@@ -3798,6 +4504,12 @@ function KV.combatTick()
 end
 
 KV.castJutsu = castJutsu
+
+function KV.combatWanted()
+    local s = KV.State
+    return s["guard.autoBlock"] == true or s["dodge.autoDodge"] == true or s["punch.autoPunch"] == true
+        or s["jutsu.auto"] == true or s["chakra.auto"] == true or s["knock.helper"] == true
+end
 
 -- cooldown text for the Info card
 function KV.cooldownText()
@@ -4423,6 +5135,19 @@ local FARM_JOBS = {
     { id = "boss.farm", label = "Boss Farm", run = jobBoss },
 }
 
+local FARM_IDLE_KEYS = { "pickup.enabled", "food.eat", "farm.getFood", "farm.runFromEnemies" }
+
+function KV.farmWanted()
+    local s = KV.State
+    for i = 1, #FARM_IDLE_KEYS do
+        if s[FARM_IDLE_KEYS[i]] == true then return true end
+    end
+    for i = 1, #FARM_JOBS do
+        if s[FARM_JOBS[i].id] == true then return true end
+    end
+    return KV.FarmJob ~= nil
+end
+
 function KV.findQuietSpot()
     local root = KV.rootPos()
     if not root then return nil end
@@ -4512,9 +5237,11 @@ function KV.farmTick()
         if KV.isOn(job.id) then active = job; break end
     end
     if not active then
-        KV.FarmJob = nil
-        KV.FarmStatus = "Idle"
-        KV.travelClear()
+        if KV.FarmJob ~= nil then
+            KV.FarmJob = nil
+            KV.FarmStatus = "Idle"
+            KV.travelClear()
+        end
         if now >= KV.EatAt then
             local did, st = handleFood()
             if did then
@@ -4822,6 +5549,18 @@ local function gameGuiFilter(d)
 end
 
 local function findCodeBox()
+    local hud = KV.Hud
+    if hud then
+        local boxes = hud.boxes
+        for i = 1, #boxes do
+            local d = boxes[i]
+            if d.Parent and d.Visible and d.AbsoluteSize.X > 1 and not isOursGui(d) then
+                local hay = string.lower(tostring(d.Name) .. " " .. tostring(d.PlaceholderText) .. " " .. tostring(d.Text))
+                if hay:find("code", 1, true) or hay:find("redeem", 1, true) then return d end
+            end
+        end
+        return nil
+    end
     local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
     if not pg then return nil end
     for _, d in ipairs(pg:GetDescendants()) do
@@ -4958,13 +5697,16 @@ KV.displayText["home.farm"] = function()
 end
 
 KV.displayText["home.game"] = function()
-    KV.refreshRemotes()
-    local remoteCount = 0
-    if KV.Remotes then remoteCount = #KV.Remotes:GetChildren() end
+    if not KV.Remotes then KV.refreshRemotes() end
+    local now = os.clock()
+    if KV.Remotes and (KV.RemoteCountAt == nil or now - KV.RemoteCountAt > 3) then
+        KV.RemoteCount = #KV.Remotes:GetChildren()
+        KV.RemoteCountAt = now
+    end
     return "Place " .. tostring(KV.PlaceId) .. "   Executor: " .. KV.getExecutorName()
         .. "\nSHC: " .. (KV.SHC and "found" or "missing")
-        .. "   Remotes: " .. tostring(remoteCount)
-        .. "   Sniffer: " .. (KV.SnifferInstalled and "on" or "off")
+        .. "   Remotes: " .. tostring(KV.RemoteCount or 0)
+        .. "   Sniffer: " .. (KV.State["diag.sniffer"] == true and (KV.SnifferInstalled and "on" or "armed") or "off")
         .. "\nWorld objects: " .. tostring(KV.WorldScanned > 0 and "scanned" or "not yet")
 end
 
@@ -5037,6 +5779,8 @@ end
 
 function KV.scoutTick()
     if not KV.isOn("scout.enabled") then
+        if not KV.Scout.wasOn then return end
+        KV.Scout.wasOn = false
         KV.Scout.list = {}
         for p, h in pairs(KV.ScoutHighlights or {}) do
             if h and h.Parent then pcall(function() h:Destroy() end) end
@@ -5044,6 +5788,7 @@ function KV.scoutTick()
         KV.ScoutHighlights = {}
         return
     end
+    KV.Scout.wasOn = true
     local wantTraits = KV.parseCsv(KV.str("scout.traits"))
     local wantClans = KV.parseCsv(KV.str("scout.clans"))
     if #wantTraits == 0 and #wantClans == 0 then
@@ -5148,6 +5893,7 @@ function KV.showWarning(text, duration)
 end
 
 function KV.alertTick()
+    if not KV.isOn("alert.enemy") and not KV.isOn("alert.jutsu") and not KV.isOn("reanim.alert") then return end
     local root = KV.rootPos()
     if not root then return end
     local now = os.clock()
@@ -5253,10 +5999,14 @@ end
 
 -- untouched remote hook for reanimation style events is handled in noticeTick.
 
+function KV.buildWanted()
+    return KV.isOn("reset.auto") or KV.isOn("reroll.smart") or KV.isOn("skills.auto")
+end
+
 function KV.buildTick()
-    resetTick()
-    rerollTick()
-    skillTick()
+    if KV.isOn("reset.auto") then resetTick() end
+    if KV.isOn("reroll.smart") then rerollTick() end
+    if KV.isOn("skills.auto") then skillTick() end
 end
 
 function KV.infoTick()
@@ -5482,8 +6232,11 @@ end
 
 local function makeEntry(player)
     local holder = ESP.holder
-    local e = { player = player, lines = {} }
-    e.root = newFrame(holder, { Name = "P_" .. player.Name, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), ZIndex = 500 })
+    local e = {
+        player = player, lines = {},
+        cache = { vis = {}, txt = {}, col = {}, font = {}, size = {} },
+    }
+    e.root = newFrame(holder, { Name = "P_" .. player.Name, BackgroundTransparency = 1, Size = UDim2.new(0, 0, 0, 0), ZIndex = 500 })
     local function child(parent, props)
         local f = newFrame(parent, props)
         return f
@@ -5527,43 +6280,92 @@ local function project(cam, pos)
     return Vector2.new(vec.X, vec.Y)
 end
 
-local function setLine(f, a, b, thickness)
+local function setVis(e, f, v)
+    if e.cache.vis[f] ~= v then
+        e.cache.vis[f] = v
+        f.Visible = v
+    end
+end
+
+local function setText(e, f, v)
+    if e.cache.txt[f] ~= v then
+        e.cache.txt[f] = v
+        f.Text = v
+    end
+end
+
+local function setBg(e, f, c)
+    local t = e.cache.col[f]
+    if not t then t = {}; e.cache.col[f] = t end
+    if t.bg ~= c then t.bg = c; f.BackgroundColor3 = c end
+end
+
+local function setTextColor(e, f, c)
+    local t = e.cache.col[f]
+    if not t then t = {}; e.cache.col[f] = t end
+    if t.tx ~= c then t.tx = c; f.TextColor3 = c end
+end
+
+local function setFont(e, f, font, size)
+    if e.cache.font[f] ~= font then e.cache.font[f] = font; f.Font = font end
+    if e.cache.size[f] ~= size then e.cache.size[f] = size; f.TextSize = size end
+end
+
+local function setLine(e, f, a, b, thickness, color)
     local dx, dy = b.X - a.X, b.Y - a.Y
     local len = math.sqrt(dx * dx + dy * dy)
-    if len < 1 then f.Visible = false; return end
-    f.Visible = true
+    if len < 1 then setVis(e, f, false); return end
+    setVis(e, f, true)
+    setBg(e, f, color)
     f.Size = UDim2.new(0, len, 0, thickness)
     f.Position = UDim2.new(0, (a.X + b.X) * 0.5, 0, (a.Y + b.Y) * 0.5)
     f.Rotation = math.deg(math.atan2(dy, dx))
 end
 
+local function place(e, f, x, y, w, h, color)
+    setVis(e, f, true)
+    setBg(e, f, color)
+    f.Position = UDim2.new(0, x, 0, y)
+    f.Size = UDim2.new(0, w, 0, h)
+end
+
 local function hideEntry(e)
-    if e.root.Visible == false then return end
-    e.root.Visible = false
-    for i = 1, MAX_LINES do e.lines[i].Visible = false end
-    if e.highlight then
-        if e.highlight.Parent and e.highlight.Adornee then e.highlight.Enabled = false end
+    if e.cache.vis[e.root] == false then return end
+    setVis(e, e.root, false)
+    for i = 1, MAX_LINES do setVis(e, e.lines[i], false) end
+    if e.highlight and e.cache.hl then
+        e.cache.hl = false
+        pcall(function() e.highlight.Enabled = false end)
     end
 end
 
-local function showEntry(e, cam, maxDist)
+local function getBox(char)
+    local size, cf = char:GetBoundingBox()
+    return size, cf
+end
+
+local function bonePos(char, name)
+    local p = char:FindFirstChild(name)
+    if p and p:IsA("BasePart") then return p.Position end
+    return nil
+end
+
+local function showEntry(e, cam, opts)
     local player = e.player
     local char = player.Character
     if not char then hideEntry(e); return end
     local hum = char:FindFirstChildOfClass("Humanoid")
-    local head = char:FindFirstChild("Head")
     if not hum or hum.Health <= 0 then hideEntry(e); return end
-    if KV.isOn("esp.teamCheck") and KV.sameTeam(player) then hideEntry(e); return end
-    local rootPart = char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart or head
-    local myRoot = KV.root()
-    if not rootPart or not myRoot then hideEntry(e); return end
-    local dist = (rootPart.Position - myRoot.Position).Magnitude
-    if dist > maxDist then hideEntry(e); return end
+    if opts.teamCheck and KV.sameTeam(player) then hideEntry(e); return end
+    local rootPart = char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart or char:FindFirstChild("Head")
+    local myPos = opts.myPos
+    if not rootPart or not myPos then hideEntry(e); return end
+    local dist = (rootPart.Position - myPos).Magnitude
+    if dist > opts.maxDist then hideEntry(e); return end
 
     local sizeX, sizeY = 4, 5.4
     local center = rootPart.Position
-    if head then center = rootPart.Position end
-    local okBB, bbSize, bbCF = pcall(function() return char:GetBoundingBox() end)
+    local okBB, bbSize, bbCF = pcall(getBox, char)
     if okBB and bbSize and bbCF then
         sizeX = math.max(bbSize.X, 2)
         sizeY = math.max(bbSize.Y, 3)
@@ -5580,208 +6382,239 @@ local function showEntry(e, cam, maxDist)
     local cx = (top2d.X + bottom2d.X) * 0.5
     local left = cx - wpx * 0.5
     local topY = top2d.Y
-    local boxColor = KV.color("esp.boxColor")
+    local boxColor = opts.boxColor
     local thickness = math.clamp(hpx * 0.012, 1, 2.2)
-    local fullBox = KV.isOn("esp.box")
-    local showName = KV.isOn("esp.name")
-    local showDist = KV.isOn("esp.distance")
-    local showExtra = KV.isOn("esp.extra")
-    local showSkel = KV.isOn("esp.skeleton")
-    local showHealth = KV.isOn("esp.health")
+    local fullBox = opts.fullBox
+    local showName = opts.showName
+    local showDist = opts.showDist
+    local showExtra = opts.showExtra
+    local showSkel = opts.showSkel
+    local showHealth = opts.showHealth
 
-    -- if every element is off there is nothing to draw
-    if not (fullBox or showName or showDist or showExtra or showSkel or showHealth) then hideEntry(e); return end
-
-    if e.root.Visible == false then e.root.Visible = true end
-    e.root.Size = UDim2.new(0, 0, 0, 0)
+    if not opts.anyElement then hideEntry(e); return end
+    setVis(e, e.root, true)
 
     -- box
-    local cornerType = KV.str("esp.boxType") == "Corner"
-    local function place(f, x, y, w, h)
-        f.Position = UDim2.new(0, x, 0, y)
-        f.Size = UDim2.new(0, w, 0, h)
-        f.BackgroundColor3 = boxColor
-        f.Visible = true
-    end
     if not fullBox then
-        for _, f in ipairs({ e.box.e1, e.box.e2, e.box.e3, e.box.e4 }) do f.Visible = false end
-        for i = 1, 8 do e.box.k[i].Visible = false end
+        setVis(e, e.box.e1, false); setVis(e, e.box.e2, false)
+        setVis(e, e.box.e3, false); setVis(e, e.box.e4, false)
+        for i = 1, 8 do setVis(e, e.box.k[i], false) end
+    elseif opts.cornerType then
+        setVis(e, e.box.e1, false); setVis(e, e.box.e2, false)
+        setVis(e, e.box.e3, false); setVis(e, e.box.e4, false)
+        local clen = math.clamp(wpx * 0.24, 6, 60)
+        local vlen = math.clamp(hpx * 0.24, 6, 60)
+        place(e, e.box.k[1], left, topY, clen, thickness, boxColor)
+        place(e, e.box.k[2], left, topY, thickness, vlen, boxColor)
+        place(e, e.box.k[3], left + wpx - clen, topY, clen, thickness, boxColor)
+        place(e, e.box.k[4], left + wpx - thickness, topY, thickness, vlen, boxColor)
+        place(e, e.box.k[5], left, topY + hpx - thickness, clen, thickness, boxColor)
+        place(e, e.box.k[6], left, topY + hpx - vlen, thickness, vlen, boxColor)
+        place(e, e.box.k[7], left + wpx - clen, topY + hpx - thickness, clen, thickness, boxColor)
+        place(e, e.box.k[8], left + wpx - thickness, topY + hpx - vlen, thickness, vlen, boxColor)
     else
-        if cornerType then
-            for _, f in ipairs({ e.box.e1, e.box.e2, e.box.e3, e.box.e4 }) do f.Visible = false end
-            local clen = math.clamp(wpx * 0.24, 6, 60)
-            local vlen = math.clamp(hpx * 0.24, 6, 60)
-            place(e.box.k[1], left, topY, clen, thickness)
-            place(e.box.k[2], left, topY, thickness, vlen)
-            place(e.box.k[3], left + wpx - clen, topY, clen, thickness)
-            place(e.box.k[4], left + wpx - thickness, topY, thickness, vlen)
-            place(e.box.k[5], left, topY + hpx - thickness, clen, thickness)
-            place(e.box.k[6], left, topY + hpx - vlen, thickness, vlen)
-            place(e.box.k[7], left + wpx - clen, topY + hpx - thickness, clen, thickness)
-            place(e.box.k[8], left + wpx - thickness, topY + hpx - vlen, thickness, vlen)
-        else
-            for i = 1, 8 do e.box.k[i].Visible = false end
-            place(e.box.e1, left, topY, wpx, thickness)
-            place(e.box.e2, left, topY + hpx - thickness, wpx, thickness)
-            place(e.box.e3, left, topY, thickness, hpx)
-            place(e.box.e4, left + wpx - thickness, topY, thickness, hpx)
-        end
+        for i = 1, 8 do setVis(e, e.box.k[i], false) end
+        place(e, e.box.e1, left, topY, wpx, thickness, boxColor)
+        place(e, e.box.e2, left, topY + hpx - thickness, wpx, thickness, boxColor)
+        place(e, e.box.e3, left, topY, thickness, hpx, boxColor)
+        place(e, e.box.e4, left + wpx - thickness, topY, thickness, hpx, boxColor)
     end
 
-    local fontSize = math.floor(tonumber(KV.State["esp.fontSize"]) or 14)
-    local font = ESP.fontMap[KV.str("esp.font")] or Enum.Font.GothamBold
+    local fontSize = opts.fontSize
+    local font = opts.font
 
     -- name above the box
     if showName then
-        e.nameLbl.Visible = true
-        e.nameLbl.Text = player.DisplayName
-        e.nameLbl.Font = font
-        e.nameLbl.TextSize = fontSize
-        e.nameLbl.TextColor3 = KV.color("esp.nameColor")
+        setVis(e, e.nameLbl, true)
+        setText(e, e.nameLbl, player.DisplayName)
+        setFont(e, e.nameLbl, font, fontSize)
+        setTextColor(e, e.nameLbl, opts.nameColor)
         e.nameLbl.Position = UDim2.new(0, cx, 0, topY - 3)
     else
-        e.nameLbl.Visible = false
+        setVis(e, e.nameLbl, false)
     end
 
     local belowY = topY + hpx + 3
     if showDist then
-        e.distLbl.Visible = true
-        e.distLbl.Text = tostring(math.floor(dist + 0.5)) .. " studs"
-        e.distLbl.Font = font
-        e.distLbl.TextSize = math.max(9, fontSize - 2)
-        e.distLbl.TextColor3 = KV.color("esp.distColor")
+        local distSize = math.max(9, fontSize - 2)
+        setVis(e, e.distLbl, true)
+        setText(e, e.distLbl, tostring(math.floor(dist + 0.5)) .. " studs")
+        setFont(e, e.distLbl, font, distSize)
+        setTextColor(e, e.distLbl, opts.distColor)
         e.distLbl.Position = UDim2.new(0, cx, 0, belowY)
-        belowY = belowY + math.max(9, fontSize - 2) + 4
+        belowY = belowY + distSize + 4
     else
-        e.distLbl.Visible = false
+        setVis(e, e.distLbl, false)
     end
 
     if showExtra then
         local extra = KV.tagsExtra(player)
         if extra ~= "" then
-            e.extraLbl.Visible = true
-            e.extraLbl.Text = extra
-            e.extraLbl.Font = font
-            e.extraLbl.TextSize = math.max(9, fontSize - 3)
-            e.extraLbl.TextColor3 = KV.color("esp.extraColor")
+            setVis(e, e.extraLbl, true)
+            setText(e, e.extraLbl, extra)
+            setFont(e, e.extraLbl, font, math.max(9, fontSize - 3))
+            setTextColor(e, e.extraLbl, opts.extraColor)
             e.extraLbl.Position = UDim2.new(0, cx, 0, belowY)
         else
-            e.extraLbl.Visible = false
+            setVis(e, e.extraLbl, false)
         end
     else
-        e.extraLbl.Visible = false
+        setVis(e, e.extraLbl, false)
     end
 
     -- health
     if showHealth then
         local maxHp = math.max(tonumber(hum.MaxHealth) or 100, 1)
-        local hp = math.clamp((tonumber(hum.Health) or 0) / maxHp, 0, 1)
-        local low = KV.color("esp.healthLow")
-        local high = KV.color("esp.healthHigh")
-        local col = low:Lerp(high, hp)
-        local hType = KV.str("esp.healthType")
-        e.healthLbl.Visible = true
-        e.healthLbl.Text = tostring(math.ceil(hum.Health or 0))
-        e.healthLbl.Font = font
-        e.healthLbl.TextSize = math.max(9, fontSize - 3)
-        e.healthLbl.TextColor3 = KV.color("esp.healthText")
-        if hType == "Top" or hType == "Bottom" then
+        local hpNow = tonumber(hum.Health) or 0
+        local hp = math.clamp(hpNow / maxHp, 0, 1)
+        local col = opts.healthLow:Lerp(opts.healthHigh, hp)
+        local hSmall = math.max(9, fontSize - 3)
+        setVis(e, e.healthLbl, true)
+        setText(e, e.healthLbl, tostring(math.ceil(hpNow)))
+        setFont(e, e.healthLbl, font, hSmall)
+        setTextColor(e, e.healthLbl, opts.healthText)
+        if opts.hType == "Top" or opts.hType == "Bottom" then
             local bw, bh = wpx, 5
             local bx, by
-            if hType == "Top" then bx, by = left, topY - bh - 2 else bx, by = left, topY + hpx + 2 end
-            e.healthBack.Visible = true
+            if opts.hType == "Top" then bx, by = left, topY - bh - 2 else bx, by = left, topY + hpx + 2 end
+            setVis(e, e.healthBack, true)
             e.healthBack.Position = UDim2.new(0, bx, 0, by)
             e.healthBack.Size = UDim2.new(0, bw, 0, bh)
-            e.healthFill.Visible = true
-            e.healthFill.BackgroundColor3 = col
+            setVis(e, e.healthFill, true)
+            setBg(e, e.healthFill, col)
             e.healthFill.Position = UDim2.new(0, bx, 0, by)
             e.healthFill.Size = UDim2.new(0, bw * hp, 0, bh)
-            e.healthLbl.AnchorPoint = Vector2.new(0.5, 0.5)
+            if e.healthAnchor ~= 1 then e.healthAnchor = 1; e.healthLbl.AnchorPoint = Vector2.new(0.5, 0.5) end
             e.healthLbl.Position = UDim2.new(0, bx + bw * 0.5, 0, by + bh * 0.5)
         else
             local bw, bh = 5, hpx
             local bx, by = left - bw - 4, topY
-            e.healthBack.Visible = true
+            setVis(e, e.healthBack, true)
             e.healthBack.Position = UDim2.new(0, bx, 0, by)
             e.healthBack.Size = UDim2.new(0, bw, 0, bh)
-            e.healthFill.Visible = true
-            e.healthFill.BackgroundColor3 = col
-            e.healthFill.AnchorPoint = Vector2.new(0, 1)
+            setVis(e, e.healthFill, true)
+            setBg(e, e.healthFill, col)
             e.healthFill.Position = UDim2.new(0, bx, 0, by + bh)
             e.healthFill.Size = UDim2.new(0, bw, 0, bh * hp)
-            e.healthLbl.AnchorPoint = Vector2.new(1, 0.5)
+            if e.healthAnchor ~= 2 then
+                e.healthAnchor = 2
+                e.healthFill.AnchorPoint = Vector2.new(0, 1)
+                e.healthLbl.AnchorPoint = Vector2.new(1, 0.5)
+            end
             e.healthLbl.Position = UDim2.new(0, bx - 2, 0, topY + bh * 0.5)
         end
     else
-        e.healthBack.Visible = false
-        e.healthFill.Visible = false
-        e.healthLbl.Visible = false
+        setVis(e, e.healthBack, false)
+        setVis(e, e.healthFill, false)
+        setVis(e, e.healthLbl, false)
     end
 
     -- skeleton
     if showSkel then
-        local skelColor = KV.color("esp.skelColor")
+        local skelColor = opts.skelColor
         local lineIdx = 0
         local bones = char:FindFirstChild("UpperTorso") and SKELETON_BONES or SKELETON_R6
-        local function partPos(name)
-            local p = char:FindFirstChild(name)
-            if p and p:IsA("BasePart") then return p.Position end
-            return nil
-        end
-        for _, pair in ipairs(bones) do
-            local a, b = partPos(pair[1]), partPos(pair[2])
+        for bi = 1, #bones do
+            local pair = bones[bi]
+            local a, b = bonePos(char, pair[1]), bonePos(char, pair[2])
             if a and b then
                 local sa, sb = project(cam, a), project(cam, b)
                 if sa and sb then
                     lineIdx = lineIdx + 1
                     if lineIdx <= MAX_LINES then
-                        local f = e.lines[lineIdx]
-                        f.BackgroundColor3 = skelColor
-                        setLine(f, sa, sb, math.clamp(hpx * 0.012, 1, 2))
+                        setLine(e, e.lines[lineIdx], sa, sb, math.clamp(hpx * 0.012, 1, 2), skelColor)
                     end
                 end
             end
         end
-        for i = lineIdx + 1, MAX_LINES do e.lines[i].Visible = false end
+        for i = lineIdx + 1, MAX_LINES do setVis(e, e.lines[i], false) end
     else
-        for i = 1, MAX_LINES do e.lines[i].Visible = false end
+        for i = 1, MAX_LINES do setVis(e, e.lines[i], false) end
     end
 
     -- scout highlight kept in sync
     if e.highlight then
         local want = false
         if KV.Scout and KV.ScoutHighlights then want = KV.ScoutHighlights[player] ~= nil end
-        if e.highlight.Adornee ~= char then pcall(function() e.highlight.Adornee = char end) end
-        e.highlight.Enabled = want
+        if want then
+            if e.highlight.Adornee ~= char then pcall(function() e.highlight.Adornee = char end) end
+            if e.highlight.Parent ~= char then pcall(function() e.highlight.Parent = char end) end
+        end
+        if e.cache.hl ~= want then
+            e.cache.hl = want
+            pcall(function() e.highlight.Enabled = want end)
+        end
     end
 end
 
-function KV.espFrame(dt)
+-- All per-tick colour, font and toggle lookups happen once here instead of once
+-- per player. showEntry reads only from this table.
+local opts = {
+    myPos = nil, maxDist = 1500, teamCheck = false,
+    fullBox = false, showName = false, showDist = false, showExtra = false,
+    showSkel = false, showHealth = false, anyElement = false, cornerType = false,
+    boxColor = nil, nameColor = nil, distColor = nil, extraColor = nil,
+    healthLow = nil, healthHigh = nil, healthText = nil, skelColor = nil,
+    hType = "Left", fontSize = 14, font = Enum.Font.GothamBold,
+}
+
+local espWasOn = false
+
+function KV.espFrame()
     if not KV.Running then return end
     if not ESP.holder then return end
-    local enabled = KV.isOn("esp.enabled")
-    if not enabled then
-        for _, e in pairs(ESP.frames) do hideEntry(e) end
+    if not KV.isOn("esp.enabled") then
+        if espWasOn then
+            espWasOn = false
+            for _, e in pairs(ESP.frames) do hideEntry(e) end
+        end
         return
     end
+    espWasOn = true
     local cam = workspace.CurrentCamera
     if not cam then return end
-    local maxDist = tonumber(KV.State["esp.maxDist"]) or 1500
+    local s = KV.State
+    opts.myPos = KV.rootPos()
+    opts.maxDist = tonumber(s["esp.maxDist"]) or 1500
+    opts.teamCheck = s["esp.teamCheck"] == true
+    opts.fullBox = s["esp.box"] == true
+    opts.showName = s["esp.name"] == true
+    opts.showDist = s["esp.distance"] == true
+    opts.showExtra = s["esp.extra"] == true
+    opts.showSkel = s["esp.skeleton"] == true
+    opts.showHealth = s["esp.health"] == true
+    opts.anyElement = opts.fullBox or opts.showName or opts.showDist or opts.showExtra or opts.showSkel or opts.showHealth
+    opts.cornerType = KV.str("esp.boxType") == "Corner"
+    opts.boxColor = KV.color("esp.boxColor")
+    opts.nameColor = KV.color("esp.nameColor")
+    opts.distColor = KV.color("esp.distColor")
+    opts.extraColor = KV.color("esp.extraColor")
+    opts.healthLow = KV.color("esp.healthLow")
+    opts.healthHigh = KV.color("esp.healthHigh")
+    opts.healthText = KV.color("esp.healthText")
+    opts.skelColor = KV.color("esp.skelColor")
+    opts.hType = KV.str("esp.healthType")
+    opts.fontSize = math.floor(tonumber(s["esp.fontSize"]) or 14)
+    opts.font = ESP.fontMap[KV.str("esp.font")] or Enum.Font.GothamBold
+
     local seen = {}
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer then
             local e = ESP.frames[p] or makeEntry(p)
             seen[p] = true
-            local ok, err = pcall(showEntry, e, cam, maxDist)
-            if not ok then hideEntry(e) end
+            local ok = pcall(showEntry, e, cam, opts)
+            if not ok then
+                pcall(hideEntry, e)
+                pcall(function() e.root.Visible = false end)
+            end
         end
     end
     for p, e in pairs(ESP.frames) do
         if not seen[p] then
             hideEntry(e)
             if not p.Parent then
-                if e.root then pcall(function() e.root:Destroy() end) end
-                if e.highlight then pcall(function() e.highlight:Destroy() end) end
+                pcall(function() e.root:Destroy() end)
+                pcall(function() if e.highlight then e.highlight:Destroy() end end)
                 ESP.frames[p] = nil
             end
         end
@@ -5801,6 +6634,8 @@ KV.buildUI()
 KV.initESP()
 KV.installInput()
 KV.installRemoteWatch()
+KV.installHudWatch()
+KV.installWorldWatch()
 task.spawn(function()
     for _ = 1, 30 do
         if KV.Remotes then break end
@@ -5809,7 +6644,8 @@ task.spawn(function()
     end
     if KV.Remotes then KV.installRemoteWatch() end
 end)
-KV.installSniffer()
+if KV.State["diag.sniffer"] == true then pcall(KV.installSniffer) end
+pcall(KV.applyPerf)
 
 -- farm card overlay -----------------------------------------------------------
 
@@ -5844,7 +6680,9 @@ end
 -- stats / status bar ----------------------------------------------------------
 
 local fpsFrames, fpsAccum, fpsValue = 0, 0, 0
-local pingAccum = 0
+KV.Fps = 0
+local lastStatusText = nil
+local lastFarmText = nil
 
 local function readPing()
     local ok, net = pcall(function() return Stats.Network.ServerStatsItem["Data Ping"] end)
@@ -5856,94 +6694,100 @@ local function readPing()
 end
 
 local function updateStatus()
+    local showCard = KV.isOn("farm.card")
+    if showCard then
+        local txt = KV.farmCardText()
+        if farmCard.Visible ~= true then farmCard.Visible = true end
+        if lastFarmText ~= txt then lastFarmText = txt; KV.FarmCardBody.Text = txt end
+    elseif farmCard.Visible then
+        farmCard.Visible = false
+    end
+    if KV.WindowVisible == false then return end
     if KV.StatusLeft and KV.StatusLeft.Parent then
         local ping = readPing()
-        KV.StatusLeft.Text = string.format("FPS: %d   Ping: %s   %s", math.floor(fpsValue + 0.5), ping and (tostring(math.floor(ping + 0.5)) .. "ms") or "--ms", os.date("%H:%M:%S"))
-    end
-    local body = KV.FarmCardBody
-    if body then
-        farmCard.Visible = KV.isOn("farm.card")
-        if farmCard.Visible then body.Text = KV.farmCardText() end
+        local txt = string.format("FPS: %d   Ping: %s   %s", math.floor(fpsValue + 0.5), ping and (tostring(math.floor(ping + 0.5)) .. "ms") or "--ms", os.date("%H:%M:%S"))
+        if lastStatusText ~= txt then
+            lastStatusText = txt
+            KV.StatusLeft.Text = txt
+        end
     end
 end
 
 -- main loops -------------------------------------------------------------------
 
-local acc = { combat = 0, farm = 0, build = 0, info = 0, world = 0, stats = 0, entities = 0, npc = 0, display = 0, status = 0, save = 0, fit = 0, xp = 0 }
+local nextAt = {
+    combat = 0, farm = 0, build = 0, info = 0, world = 0, stats = 0,
+    entities = 0, npc = 0, display = 0, status = 0, save = 0, fit = 0,
+    xp = 0, move = 0,
+}
 local espAccum = 0
+local moveAccum = 0
 
 RunService.Heartbeat:Connect(function(dt)
     if not KV.Running then return end
     local t = os.clock()
-    acc.combat = acc.combat + dt
-    acc.farm = acc.farm + dt
-    acc.build = acc.build + dt
-    acc.info = acc.info + dt
-    acc.world = acc.world + dt
-    acc.stats = acc.stats + dt
-    acc.entities = acc.entities + dt
-    acc.npc = acc.npc + dt
-    acc.display = acc.display + dt
-    acc.status = acc.status + dt
-    acc.save = acc.save + dt
-    acc.fit = acc.fit + dt
-    acc.xp = acc.xp + dt
 
-    pcall(KV.travelTick, dt)
+    if KV.hasTravel and KV.hasTravel() then pcall(KV.travelTick, dt) end
 
-    if acc.combat >= 0.06 then
-        acc.combat = 0
-        pcall(KV.combatTick)
+    if t >= nextAt.move then
+        nextAt.move = t + 0.03
+        pcall(KV.moveTick, dt)
     end
-    if acc.farm >= 0.22 then
-        acc.farm = 0
-        pcall(KV.farmTick)
+    if t >= nextAt.combat then
+        nextAt.combat = t + 0.06
+        if KV.combatWanted and KV.combatWanted() then pcall(KV.combatTick) end
     end
-    if acc.build >= 0.45 then
-        acc.build = 0
-        pcall(KV.buildTick)
+    if t >= nextAt.farm then
+        nextAt.farm = t + 0.22
+        if KV.farmWanted and KV.farmWanted() then pcall(KV.farmTick) end
     end
-    if acc.info >= 0.5 then
-        acc.info = 0
+    if t >= nextAt.build then
+        nextAt.build = t + 0.45
+        if KV.buildWanted and KV.buildWanted() then pcall(KV.buildTick) end
+    end
+    if t >= nextAt.info then
+        nextAt.info = t + 0.7
         pcall(KV.infoTick)
+        pcall(KV.serverTick)
     end
-    if acc.stats >= 0.6 then
-        acc.stats = 0
+    if t >= nextAt.stats then
+        nextAt.stats = t + (KV.State["perf.lite"] == true and 2.0 or 1.2)
         pcall(KV.refreshStats)
         KV.censusDirty = true
     end
-    if acc.npc >= 1.0 then
-        acc.npc = 0
+    if t >= nextAt.npc then
+        nextAt.npc = t + 0.5
         pcall(KV.refreshNPCs)
     end
-    if acc.entities >= 0.25 then
-        acc.entities = 0
+    if t >= nextAt.entities then
+        nextAt.entities = t + 0.2
         pcall(KV.refreshEntities)
     end
-    if acc.world >= 2.0 then
-        acc.world = 0
+    if t >= nextAt.world then
+        local lite = KV.State["perf.lite"] == true
+        nextAt.world = t + (lite and 14 or 8)
         pcall(KV.scanWorld)
     end
-    if acc.xp >= 1.0 then
-        acc.xp = 0
+    if t >= nextAt.xp then
+        nextAt.xp = t + (KV.State["perf.lite"] == true and 2.0 or 1.2)
         pcall(KV.sampleXp)
     end
-    if acc.display >= 0.5 then
-        acc.display = 0
+    if t >= nextAt.display then
+        nextAt.display = t + (KV.State["perf.lite"] == true and 1.6 or 0.9)
         pcall(KV.refreshDisplays)
     end
-    if acc.status >= 0.25 then
-        acc.status = 0
+    if t >= nextAt.status then
+        nextAt.status = t + 0.35
         pcall(updateStatus)
     end
-    if acc.save >= 0.5 then
-        acc.save = 0
+    if t >= nextAt.save then
+        nextAt.save = t + 0.5
         if KV.isOn("config.autosave") and KV.Dirty and KV.DirtyAt and (t - KV.DirtyAt) >= 2 then
             pcall(KV.saveConfig)
         end
     end
-    if acc.fit >= 1.5 then
-        acc.fit = 0
+    if t >= nextAt.fit then
+        nextAt.fit = t + 2.0
         if KV.fitScale then pcall(KV.fitScale) end
     end
 end)
@@ -5954,13 +6798,18 @@ RunService.RenderStepped:Connect(function(dt)
     fpsAccum = fpsAccum + dt
     if fpsAccum >= 0.5 then
         fpsValue = fpsFrames / fpsAccum
+        KV.Fps = fpsValue
         fpsFrames, fpsAccum = 0, 0
     end
-    espAccum = espAccum + dt
-    if espAccum >= 0.033 then
-        local step = espAccum
+    if KV.State["esp.enabled"] == true then
+        espAccum = espAccum + dt
+        if espAccum >= 0.066 then
+            local step = espAccum
+            espAccum = 0
+            pcall(KV.espFrame, step)
+        end
+    elseif espAccum > 4 then
         espAccum = 0
-        pcall(KV.espFrame, step)
     end
 end)
 
