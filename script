@@ -17,7 +17,7 @@
       09  boot
 ]]
 
-local BUILD = "1.0.1"
+local BUILD = "1.0.2"
 local TITLE_MAIN = "k1ngcheef's"
 local TITLE_ACCENT = "vault"
 
@@ -105,6 +105,7 @@ local CONFIG_DIR = "k1ngcheefs_vault"
 local CONFIG_FILE = CONFIG_DIR .. "/config.json"
 local WEBHOOK_FILE = CONFIG_DIR .. "/webhook.txt"
 KV.CONFIG_FILE = CONFIG_FILE
+KV.WEBHOOK_FILE = WEBHOOK_FILE
 
 local function ensureFolder()
     local fn = makefolder
@@ -1005,8 +1006,12 @@ local FONT_B = Enum.Font.GothamBold
 
 local function inst(class, props, parent)
     local o = Instance.new(class)
-    for k, v in pairs(props) do o[k] = v end
-    if parent then o.Parent = parent end
+    for k, v in pairs(props) do
+        -- one bad property must never abort the whole window build
+        local ok = pcall(function() o[k] = v end)
+        if not ok then KV.log("skipped property " .. tostring(class) .. "." .. tostring(k)) end
+    end
+    if parent then pcall(function() o.Parent = parent end) end
     return o
 end
 
@@ -1852,7 +1857,7 @@ function KV.buildUI()
 
     MainGui = inst("ScreenGui", {
         Name = "K1ngCheefsVault", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 999990,
-        Enabled = true, ZIndexBehavior = Enum.ZIndexBehavior.Global,
+        Enabled = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     })
     KV.protectGui(MainGui)
     local root = KV.getRootGui()
@@ -1865,7 +1870,7 @@ function KV.buildUI()
 
     KV.OverlayGui = inst("ScreenGui", {
         Name = "K1ngCheefsOverlay", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 999989,
-        ZIndexBehavior = Enum.ZIndexBehavior.Global,
+        Enabled = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     })
     KV.protectGui(KV.OverlayGui)
     local okO = pcall(function() KV.OverlayGui.Parent = root end)
@@ -1927,7 +1932,7 @@ function KV.buildUI()
         Size = UDim2.new(1, -80, 1, 0), Position = UDim2.new(0, 28, 0, 0), BackgroundTransparency = 1,
         BorderSizePixel = 0, Font = FONT, TextSize = 12, TextColor3 = Theme.text,
         PlaceholderColor3 = Theme.faint, PlaceholderText = "Search... (Ctrl+K)", Text = "",
-        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 4,
+        ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 4,
     }, search)
     KV.SearchBox = SearchBox
     local badge = inst("Frame", {
