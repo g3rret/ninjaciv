@@ -17,7 +17,7 @@
       09  boot
 ]]
 
-local BUILD = "1.0.0"
+local BUILD = "1.0.1"
 local TITLE_MAIN = "k1ngcheef's"
 local TITLE_ACCENT = "vault"
 
@@ -68,7 +68,8 @@ local function getRootGui()
     if ok and cg then return cg end
     local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
     if not pg then
-        pg = select(2, pcall(function() return LocalPlayer:WaitForChild("PlayerGui", 5) end))
+        local okp, found = pcall(function() return LocalPlayer:WaitForChild("PlayerGui", 5) end)
+        if okp and typeof(found) == "Instance" then pg = found end
     end
     return pg or LocalPlayer
 end
@@ -357,7 +358,8 @@ local CATS = {
                     {
                         title = "Game keys",
                         items = {
-                            N("Defaults match Ninja Civilization's bindings from the game's own settings table: Guard F, Dash Q, Charge C, Punch left click, Jutsu slots 1-4, Mode T, Eye E. The game binds no interact key; objects use prompts and left click."),
+                            N("Defaults match Ninja Civilization's bindings from the game's own settings table: Guard F, Dash Q, Charge C, Punch left click, Jutsu slots 1-4, Mode T, Eye E. The game binds no interact key; objects use prompts and left click. RightControl is the vault's own show/hide key."),
+                            K("keys.toggle", "Menu toggle key", "Shows and hides the vault window. Default: RightControl.", "RightControl"),
                             K("keys.guard", "Guard key", "Held while Auto Block guards. Game default: F.", "F"),
                             K("keys.dash", "Dash key", "Pressed for Auto Dodge. Game default: Q.", "Q"),
                             K("keys.charge", "Charge key", "Held while Auto Charge Chakra charges. Game default: C.", "C"),
@@ -1573,7 +1575,7 @@ local function makeTextWidget(holder, def)
         Size = UDim2.new(0, 190, 0, 28), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
         BackgroundColor3 = Theme.rowHi, BorderSizePixel = 0, Font = FONT, TextSize = 12,
         TextColor3 = Theme.text, PlaceholderColor3 = Theme.faint, PlaceholderText = def.placeholder or "",
-        Text = tostring(KV.State[def.id] or ""), ClearButtonEnabled = false, ClipsDescendants = true,
+        Text = tostring(KV.State[def.id] or ""), ClipsDescendants = true,
         TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2,
     }, holder)
     corner(box, 6)
@@ -1850,7 +1852,7 @@ function KV.buildUI()
 
     MainGui = inst("ScreenGui", {
         Name = "K1ngCheefsVault", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 999990,
-        ZIndexBehavior = Enum.ZIndexBehavior.Global,
+        Enabled = true, ZIndexBehavior = Enum.ZIndexBehavior.Global,
     })
     KV.protectGui(MainGui)
     local root = KV.getRootGui()
@@ -1925,7 +1927,7 @@ function KV.buildUI()
         Size = UDim2.new(1, -80, 1, 0), Position = UDim2.new(0, 28, 0, 0), BackgroundTransparency = 1,
         BorderSizePixel = 0, Font = FONT, TextSize = 12, TextColor3 = Theme.text,
         PlaceholderColor3 = Theme.faint, PlaceholderText = "Search... (Ctrl+K)", Text = "",
-        ClearButtonEnabled = false, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 4,
+        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 4,
     }, search)
     KV.SearchBox = SearchBox
     local badge = inst("Frame", {
@@ -2141,6 +2143,16 @@ function KV.buildUI()
     end)
     KV.MinimizePill = MinimizePill
 
+    -- RightControl (rebindable) shows and hides the whole window
+    KV.toggleUI = function(force)
+        if not Win then return end
+        local show = force
+        if show == nil then show = not Win.Visible end
+        Win.Visible = show
+        if MinimizePill then MinimizePill.Visible = false end
+        if not show then KV.closePopup() end
+    end
+
     -- toasts
     ToastHolder = inst("Frame", {
         BackgroundTransparency = 1, Size = UDim2.new(0, 310, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
@@ -2234,6 +2246,12 @@ function KV.installInput()
             return
         end
         if UserInputService:GetFocusedTextBox() then return end
+        local toggleKey = KV.str("keys.toggle")
+        if toggleKey == "" then toggleKey = "RightControl" end
+        if key == toggleKey then
+            if KV.toggleUI then KV.toggleUI() end
+            return
+        end
         local espKey = KV.str("esp.key")
         if espKey ~= "" and key == espKey then
             KV.setValue("esp.enabled", not KV.isOn("esp.enabled"))
@@ -5773,7 +5791,7 @@ end
 -- ===== 09_boot.lua =====
 -- boot ------------------------------------------------------------------------
 
-KV.loadConfig()
+pcall(KV.loadConfig)
 KV.buildUI()
 KV.initESP()
 KV.installInput()
@@ -5941,6 +5959,6 @@ RunService.RenderStepped:Connect(function(dt)
     end
 end)
 
-KV.Notify("k1ngcheef's vault", "Loaded build " .. BUILD .. " on " .. KV.getExecutorName() .. ". Diagnostics > Dump game report shows the live names.", 5)
+KV.Notify("k1ngcheef's vault", "Loaded build " .. BUILD .. " on " .. KV.getExecutorName() .. ". RightControl shows or hides the menu. Diagnostics > Dump game report shows the live names.", 5)
 KV.log("loaded build " .. BUILD .. " for " .. LocalPlayer.Name)
 
