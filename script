@@ -2740,8 +2740,11 @@ function KV.activateTool()
     local tool = c:FindFirstChildOfClass("Tool")
     if not tool then return false end
     local ok = pcall(function() tool:Activate() end)
+    KV.mouseClick(1)
     return ok
 end
+
+KV.PromptHoldUntil = KV.PromptHoldUntil or setmetatable({}, { __mode = "k" })
 
 function KV.triggerPrompt(prompt)
     if not prompt or not prompt.Parent then return false end
@@ -2749,10 +2752,13 @@ function KV.triggerPrompt(prompt)
     if type(fpp) == "function" then
         if pcall(fpp, prompt) then return true end
     end
+    local now = os.clock()
+    if (KV.PromptHoldUntil[prompt] or 0) > now then return true end
     local ok = pcall(function() prompt:InputHoldBegin() end)
     if not ok then return false end
     local hold = tonumber(prompt.HoldDuration) or 0
     if hold <= 0 then hold = 0.05 end
+    KV.PromptHoldUntil[prompt] = now + hold + 0.1
     task.delay(hold + 0.05, function()
         pcall(function() prompt:InputHoldEnd() end)
     end)
@@ -3319,9 +3325,9 @@ KV.World = {}
 KV.WorldScanned = 0
 KV.WorldMatched = setmetatable({}, { __mode = "k" })
 
-local WORLD_SCAN_CAP = 60000
-local WORLD_SLICE = 350
-local WORLD_CAT_CAP = 900
+local WORLD_SCAN_CAP = 250000
+local WORLD_SLICE = 600
+local WORLD_CAT_CAP = 1500
 
 local function emptyWorld()
     local w = { prompts = {}, clicks = {} }
@@ -3528,13 +3534,23 @@ function KV.travelTick(dt)
         return
     end
     if travel.mode == "Tween" then
-        local speed = tonumber(hum.WalkSpeed) or 16
-        if speed < 4 then speed = 16 end
+        local speed = math.max(tonumber(hum.WalkSpeed) or 16, 28)
         local step = math.min(dist, speed * dt)
         local dir = flat - root.Position
         if dir.Magnitude > 0.01 then
             dir = dir.Unit
-            local ok = pcall(function() root.CFrame = root.CFrame + dir * step end)
+            local nextPos = root.Position + dir * step
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            if KV.char() then params.FilterDescendantsInstances = { KV.char() } end
+            local hit = Workspace:Raycast(Vector3.new(nextPos.X, nextPos.Y + 28, nextPos.Z), Vector3.new(0, -64, 0), params)
+            if hit then
+                nextPos = Vector3.new(nextPos.X, hit.Position.Y + 3, nextPos.Z)
+            end
+            local ok = pcall(function()
+                root.CFrame = CFrame.lookAt(nextPos, nextPos + dir)
+                root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+            end)
             if not ok then travel.mode = "Run" end
         end
     else
@@ -4090,6 +4106,7 @@ function KV.restoreMovement()
     if hum then
         if Move.origWalk ~= nil then pcall(function() hum.WalkSpeed = Move.origWalk end) end
         if Move.origJump ~= nil then pcall(function() hum.JumpPower = Move.origJump end) end
+        pcall(function() hum.PlatformStand = false end)
     end
     Move.origWalk = nil
     Move.origJump = nil
@@ -4136,12 +4153,34 @@ KV.ChangeHooks[#KV.ChangeHooks + 1] = function(id, value)
         KV.restoreMovement()
     elseif id == "noclip.enabled" and value ~= true then
         restoreNoclip()
+    elseif id == "fly.enabled" and value ~= true then
+        local hum = KV.hum()
+        if hum then pcall(function() hum.PlatformStand = false end) end
     end
 end
 
-local function flyStep(dt, root, cam)
+if not KV.JumpReqConn then
+    KV.JumpReqConn = UIS.JumpRequest:Connect(function()
+        if not KV.Running or KV.State["move.infJump"] ~= true then return end
+        local hum = KV.hum()
+        local root = KV.root()
+        if not (hum and root) then return end
+        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+        local jp = KV.isOn("move.jumpOn") and KV.num("move.jumpPower") or (tonumber(hum.JumpPower) or 50)
+        if jp < 30 then jp = 50 end
+        pcall(function()
+            local v = root.AssemblyLinearVelocity
+            if v.Y < jp * 0.8 then
+                root.AssemblyLinearVelocity = Vector3.new(v.X, jp, v.Z)
+            end
+        end)
+    end)
+end
+
+local function flyStep(dt, root, hum, cam)
     local speed = KV.num("fly.speed")
     if speed <= 0 then speed = 80 end
+    if hum.PlatformStand ~= true then pcall(function() hum.PlatformStand = true end) end
     local cf = cam.CFrame
     local look, right = cf.LookVector, cf.RightVector
     local fwd = (keyDown("W") and 1 or 0) - (keyDown("S") and 1 or 0)
@@ -4173,8 +4212,13 @@ function KV.moveTick(dt)
 
     if s["move.speedOn"] == true then
         local want = KV.num("move.walkSpeed")
-        if want > 0 and hum.WalkSpeed ~= want then
-            pcall(function() hum.WalkSpeed = want end)
+        if want > 0 then
+            if hum.WalkSpeed ~= want then pcall(function() hum.WalkSpeed = want end) end
+            local actual = tonumber(hum.WalkSpeed) or 16
+            if actual < want - 1 and hum.MoveDirection.Magnitude > 0.01 then
+                local extra = math.max(0, want - actual)
+                pcall(function() root.CFrame = root.CFrame + hum.MoveDirection.Unit * extra * dt end)
+            end
         end
     end
 
@@ -4184,36 +4228,25 @@ function KV.moveTick(dt)
             pcall(function()
                 hum.UseJumpPower = true
                 hum.JumpPower = want
+                hum.JumpHeight = want * 0.14
             end)
-        end
-    end
-
-    if s["move.infJump"] == true and keyDown("Space") then
-        if hum.FloorMaterial ~= Enum.Material.Air then
-            pcall(function() hum.Jump = true end)
         end
     end
 
     if s["fly.enabled"] == true then
         local cam = workspace.CurrentCamera
-        if cam then pcall(flyStep, dt, root, cam) end
+        if cam then pcall(flyStep, dt, root, hum, cam) end
     end
 
     if s["noclip.enabled"] == true then
-        local now = os.clock()
-        if now - Move.noclipAt >= 0.4 then
-            Move.noclipAt = now
-            local char = LocalPlayer.Character
-            if char then
-                local parts = char:GetDescendants()
-                for i = 1, #parts do
-                    local p = parts[i]
-                    if p:IsA("BasePart") and Move.noclipSaved[p] == nil then
-                        Move.noclipSaved[p] = p.CanCollide
-                        pcall(function() p.CanCollide = false end)
-                    elseif p:IsA("BasePart") and p.CanCollide then
-                        pcall(function() p.CanCollide = false end)
-                    end
+        local char = LocalPlayer.Character
+        if char then
+            local parts = char:GetChildren()
+            for i = 1, #parts do
+                local p = parts[i]
+                if p:IsA("BasePart") then
+                    if Move.noclipSaved[p] == nil then Move.noclipSaved[p] = p.CanCollide end
+                    if p.CanCollide then pcall(function() p.CanCollide = false end) end
                 end
             end
         end
@@ -5398,6 +5431,9 @@ function KV.farmTick()
     end
 
     local ok, status = pcall(active.run)
+    if ok and (KV.WorldScanned or 0) == 0 and type(status) == "string" and status:find("^no ") then
+        status = "scanning world..."
+    end
     KV.FarmStatus = ok and tostring(status or active.label) or ("error: " .. tostring(status))
 end
 
